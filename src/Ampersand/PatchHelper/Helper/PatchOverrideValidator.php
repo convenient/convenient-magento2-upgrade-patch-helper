@@ -4,6 +4,7 @@ namespace Ampersand\PatchHelper\Helper;
 
 use Ampersand\PatchHelper\Checks;
 use Ampersand\PatchHelper\Patchfile\Entry as PatchEntry;
+use Ampersand\PatchHelper\Service\ConsoleCommandCompatibility;
 
 class PatchOverrideValidator
 {
@@ -427,10 +428,10 @@ class PatchOverrideValidator
     private function getFilenameFromPhpClass(string $class)
     {
         try {
-            $refClass = new \ReflectionClass($class);
+            // Reflection points to a deleted temporary copy for patched commands, so use the original path.
+            return ConsoleCommandCompatibility::sourcePath($class);
         } catch (\Exception $e) {
             throw new \InvalidArgumentException("Could not instantiate $class");
         }
-        return realpath($refClass->getFileName());
     }
 }
