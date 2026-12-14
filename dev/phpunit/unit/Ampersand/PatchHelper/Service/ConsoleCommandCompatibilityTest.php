@@ -24,7 +24,7 @@ class CheckCommand extends Command
 }
 PHP;
 
-    public function test_source_path_uses_the_original_file_only_for_patched_classes(): void
+    public function testSourcePathUsesTheOriginalFileOnlyForPatchedClasses(): void
     {
         $files = new \ReflectionProperty(ConsoleCommandCompatibility::class, 'originalFiles');
         if (PHP_VERSION_ID < 80100) {
@@ -41,14 +41,14 @@ PHP;
         }
     }
 
-    public function test_only_the_missing_return_type_changes(): void
+    public function testOnlyTheMissingReturnTypeChanges(): void
     {
         $expected = str_replace('OutputInterface $output)', 'OutputInterface $output): int', self::SOURCE);
         self::assertSame($expected, ConsoleCommandCompatibility::withReturnType(self::COMMAND, self::SOURCE));
         self::assertNull(ConsoleCommandCompatibility::withReturnType(self::COMMAND, $expected));
     }
 
-    public function test_protected_command_with_fully_qualified_parent(): void
+    public function testProtectedCommandWithFullyQualifiedParent(): void
     {
         $source = str_replace(
             ['use Symfony\Component\Console\Command\Command;', 'extends Command', 'public function'],
@@ -62,7 +62,7 @@ PHP;
     }
 
     /** @dataProvider ignoredSources */
-    public function test_leaves_other_declarations_alone(string $original, string $replacement): void
+    public function testLeavesOtherDeclarationsAlone(string $original, string $replacement): void
     {
         $source = str_replace($original, $replacement, self::SOURCE);
         self::assertNull(ConsoleCommandCompatibility::withReturnType(self::COMMAND, $source));
