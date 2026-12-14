@@ -7,6 +7,7 @@ All changes can be seen here https://github.com/convenient/convenient-magento2-u
 ## Fork Notice - Bugfixes
 
 - Fixed Symfony Console autoloading conflicts to support a wider array of Magento versions.
+- Added a workaround for Magento bootstrap failures when legacy commands lack the `int` return type required by Symfony Console 7 on `execute()`. Project files remain unchanged.
 - Improved Hyvä compatibility module resolution for template and JavaScript overrides.
 - Improved Hyvä theme fallback detection when store configuration is unavailable.
 
