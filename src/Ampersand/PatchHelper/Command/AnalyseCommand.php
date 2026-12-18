@@ -116,8 +116,9 @@ class AnalyseCommand extends Command
         $threeWayDiff = [];
         $summaryOutputData = [];
         $patchFilesToOutput = [];
-        $patchFiles = $patchFile->getFiles();
-        if (empty($patchFiles)) {
+        // Stream entries to avoid loading the full vendor diff into memory up front.
+        $patchFiles = $patchFile->iterateFiles();
+        if (!$patchFiles->valid()) {
             $errOutput->writeln(
                 "<error>The patch file could not be parsed, check it's generated with diff -urN</error>"
             );

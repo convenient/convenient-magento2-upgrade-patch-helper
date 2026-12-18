@@ -38,26 +38,35 @@ class Reader
      */
     public function getFiles()
     {
-        $files = [];
+        return iterator_to_array($this->iterateFiles(), false);
+    }
+
+    /** @return \Generator<int, Entry> */
+    public function iterateFiles(): \Generator
+    {
         $this->file->rewind();
 
         while (!$this->file->eof()) {
             $line = $this->file->fgets();
             // phpcs:disable Generic.Files.LineLength.TooLong
             if (str_starts_with($line, 'diff ') && (str_contains($line, '-urN') || ((str_contains($line, '-ur') && str_contains($line, '-N'))))) {
+                if (isset($entry)) {
+                    yield $entry;
+                }
                 $parts = explode(' ', $line);
                 // Work backwards from right to left, allows you to stack on additional diff params after diff -ur
                 $newFilePath = array_pop($parts);
                 $origFilePath = array_pop($parts);
                 $entry = new Entry($this->projectDir, $newFilePath, $origFilePath);
-                $files[] = $entry;
             }
             if (isset($entry)) {
                 $entry->addLine($line);
             }
         }
 
-        return $files;
+        if (isset($entry)) {
+            yield $entry;
+        }
     }
 
     /**

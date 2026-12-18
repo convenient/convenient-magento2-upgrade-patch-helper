@@ -25,6 +25,7 @@ See [Checks available](docs/CHECKS_AVAILABLE.md) for detailed reporting behaviou
 
 ## Fork Notice - Improvements
 
+- Reduced memory usage by reading `vendor.patch` one file at a time.
 - Added agent guidance and skills for implementing and maintaining upgrade checks.
 - Added scanning of custom Magento area codes for preferences and plugins.
 - Refactored check-specific parsing into dedicated classes.
