@@ -6,6 +6,18 @@ use Ampersand\PatchHelper\Checks;
 use Ampersand\PatchHelper\Helper\Magento2Instance;
 use Ampersand\PatchHelper\Patchfile\Entry as PatchEntry;
 
+/**
+ * Find plugins that may need updating when an upgrade changes the class they intercept.
+ * Magento's DI configuration tells us which plugins target a class. The public methods
+ * on each plugin tell us which methods of that class it intercepts.
+ *
+ * For example, if Magento\AdobeIms\Model\UserProfile::getUpdatedAt() changes, report
+ * beforeGetUpdatedAt(), aroundGetUpdatedAt() and afterGetUpdatedAt() on its plugins.
+ * A change to another method on UserProfile alone would not affect those three hooks.
+ *
+ * If the whole target disappears, we can still read the plugin declaration and methods.
+ * For example, removing Ampersand\Removed\Model\Target disables RemovedTarget::beforeExecute().
+ */
 class ClassPluginPhp extends AbstractCheck
 {
     /**
@@ -77,26 +89,12 @@ class ClassPluginPhp extends AbstractCheck
                     if (!isset($pluginConf['instance'])) {
                         continue;
                     }
-                    $pluginClass = $pluginConf['instance'];
-                    $pluginClass = ltrim($pluginClass, '\\');
+                    $pluginClass = ltrim($pluginConf['instance'], '\\');
 
-                    if (
-                        !class_exists($pluginClass) &&
-                        isset($areaConfig[$area][$pluginClass]['type']) &&
-                        class_exists($areaConfig[$area][$pluginClass]['type'])
-                    ) {
-                        /*
-                         * The class doesn't exist but there is another reference to it in the area config
-                         * This is very likely a virtual type
-                         *
-                         * In our test case it is like this
-                         *
-                         * $pluginClass = somethingVirtualPlugin
-                         * $areaConfig['global']['somethingVirtualPlugin']['type'] =
-                         * Ampersand\Test\Block\Plugin\OrderViewHistoryPlugin
-                         */
-                        $pluginClass = $areaConfig[$area][$pluginClass]['type'];
-                    }
+                    // In the test module's di.xml, somethingVirtualPlugin maps to
+                    // Ampersand\Test\Plugin\AdobeImsUserProfileVirtual. Filtering the alias
+                    // first would discard this plugin when using --vendor-namespaces Ampersand.
+                    $pluginClass = $areaConfig[$area][$pluginClass]['type'] ?? $pluginClass;
 
                     if (!empty($vendorNamespaces)) {
                         foreach ($vendorNamespaces as $vendorNamespace) {
@@ -133,7 +131,7 @@ class ClassPluginPhp extends AbstractCheck
 
             foreach ($nonMagentoPlugins as $nonMagentoPlugin) {
                 // These plugins target a deleted class, all methods need reported
-                foreach (get_class_methods($nonMagentoPlugin) as $method) {
+                foreach ($this->getPluginMethods($nonMagentoPlugin, $class) as $method) {
                     $methodName = false;
                     if (str_starts_with($method, 'before')) {
                         $methodName = strtolower(substr($method, 6));
@@ -181,7 +179,7 @@ class ClassPluginPhp extends AbstractCheck
              * Gather the list of interception methods in this plugin
              */
             $methodsIntercepted = [];
-            foreach (get_class_methods($plugin) as $method) {
+            foreach ($this->getPluginMethods($plugin, $class) as $method) {
                 if (str_starts_with($method, 'before')) {
                     $methodName = strtolower(substr($method, 6));
                     if (!isset($methodsIntercepted[$methodName])) {
@@ -226,5 +224,27 @@ class ClassPluginPhp extends AbstractCheck
                 }
             }
         }
+    }
+
+    /**
+     * A plugin can remain in DI after its class or a dependency has been removed.
+     * For example, if one plugin on UserProfile extends a missing parent, autoloading it
+     * throws. Record which plugin failed and return no methods for that plugin so we
+     * can still inspect the other plugins on UserProfile.
+     *
+     * @return string[]
+     */
+    private function getPluginMethods(string $plugin, string $class): array
+    {
+        try {
+            if (class_exists($plugin) || interface_exists($plugin, false)) {
+                return get_class_methods($plugin);
+            }
+            $reason = 'class could not be loaded.';
+        } catch (\Throwable $error) {
+            $reason = $error->getMessage();
+        }
+        $this->patchEntry->addDiagnostic("Could not inspect plugin $plugin for $class: $reason");
+        return [];
     }
 }

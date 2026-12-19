@@ -53,8 +53,8 @@ class QueueConsumerXmlTest extends \PHPUnit\Framework\TestCase
 
         $entry = $entries[0];
 
-        $appCodeGetter = new GetAppCodePathFromVendorPath($this->m2, $entry);
-        $appCodeFilePath = $appCodeGetter->getAppCodePathFromVendorPath();
+        $appCodeGetter = new GetAppCodePathFromVendorPath($this->m2);
+        $appCodeFilePath = $appCodeGetter->getAppCodePathFromVendorPath($entry);
         $this->assertEquals(
             'app/code/Magento/SalesRule/etc/queue_consumer.xml',
             $appCodeFilePath

@@ -92,8 +92,8 @@ class FrontendFileJsTest extends \PHPUnit\Framework\TestCase
 
         $entry = $entries[0];
 
-        $appCodeGetter = new GetAppCodePathFromVendorPath($this->m2, $entry);
-        $appCodeFilePath = $appCodeGetter->getAppCodePathFromVendorPath();
+        $appCodeGetter = new GetAppCodePathFromVendorPath($this->m2);
+        $appCodeFilePath = $appCodeGetter->getAppCodePathFromVendorPath($entry);
         $this->assertEquals(
             'app/code/Magento/Checkout/view/frontend/web/js/model/place-order.js',
             $appCodeFilePath
@@ -205,7 +205,7 @@ class FrontendFileJsTest extends \PHPUnit\Framework\TestCase
                 $this->assertTrue($entry->fileWasModified());
                 $this->assertTrue($entry->vendorChangeIsMeaningful());
                 $warnings = $infos = $ignored = [];
-                $appCodePath = (new GetAppCodePathFromVendorPath($m2, $entry))->getAppCodePathFromVendorPath();
+                $appCodePath = (new GetAppCodePathFromVendorPath($m2))->getAppCodePathFromVendorPath($entry);
                 $check = new FrontendFileJs($m2, $entry, $appCodePath, $warnings, $infos, $ignored);
                 $this->assertTrue($check->canCheck());
                 $check->check();

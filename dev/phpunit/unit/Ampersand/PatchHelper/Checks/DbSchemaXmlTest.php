@@ -76,8 +76,8 @@ class DbSchemaXmlTest extends \PHPUnit\Framework\TestCase
 
         $entry = $entries[0];
 
-        $appCodeGetter = new GetAppCodePathFromVendorPath($this->m2, $entry);
-        $appCodeFilePath = $appCodeGetter->getAppCodePathFromVendorPath();
+        $appCodeGetter = new GetAppCodePathFromVendorPath($this->m2);
+        $appCodeFilePath = $appCodeGetter->getAppCodePathFromVendorPath($entry);
         $this->assertEquals(
             'app/code/Ampersand/UpgradePatchHelperTestModule/src/module/etc/db_schema.xml',
             $appCodeFilePath
@@ -136,8 +136,8 @@ class DbSchemaXmlTest extends \PHPUnit\Framework\TestCase
 
         $entry = $entries[1]; // second patch file
 
-        $appCodeGetter = new GetAppCodePathFromVendorPath($this->m2, $entry);
-        $appCodeFilePath = $appCodeGetter->getAppCodePathFromVendorPath();
+        $appCodeGetter = new GetAppCodePathFromVendorPath($this->m2);
+        $appCodeFilePath = $appCodeGetter->getAppCodePathFromVendorPath($entry);
         $this->assertEquals(
             'app/code/Ampersand/UpgradePatchHelperTestModule2/src/module/etc/db_schema.xml',
             $appCodeFilePath

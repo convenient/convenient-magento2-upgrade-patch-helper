@@ -10,6 +10,11 @@
         <preference for="Magento\Framework\Locale\Format" type="Ampersand\Test\Model\Locale\Format" />
         <preference for="Ampersand\TestVendor\Api\ExampleInterface" type="Ampersand\Test\Model\Example" />
 
+        <preference for="Ampersand\Removed\Model\Target" type="Ampersand\Test\Model\RemovedTarget" />
+        <type name="Ampersand\Removed\Model\Target">
+                <plugin name="removedTarget" type="Ampersand\Test\Plugin\RemovedTarget" />
+        </type>
+
         <type name="Magento\Sales\Block\Adminhtml\Order\Create\Form">
                 <plugin name="AmpersandTestPluginBeforeAfterAround" type="Ampersand\Test\Block\Plugin\OrderCreateFormPlugin" sortOrder="1" />
         </type>

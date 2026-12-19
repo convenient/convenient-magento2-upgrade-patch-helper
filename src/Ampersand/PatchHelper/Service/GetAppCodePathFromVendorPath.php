@@ -12,27 +12,24 @@ class GetAppCodePathFromVendorPath
      */
     protected $m2;
 
-    /**
-     * @var PatchEntry
-     */
-    protected $patchEntry;
+    /** @var array<string, string|null> */
+    private $originalModules = [];
 
     /**
      * @param Magento2Instance $m2
-     * @param PatchEntry $patchEntry
      */
-    public function __construct(Magento2Instance $m2, PatchEntry $patchEntry)
+    public function __construct(Magento2Instance $m2)
     {
         $this->m2 = $m2;
-        $this->patchEntry = $patchEntry;
     }
 
     /**
+     * @param PatchEntry $patchEntry
      * @return string
      */
-    public function getAppCodePathFromVendorPath()
+    public function getAppCodePathFromVendorPath(PatchEntry $patchEntry)
     {
-        $path = $this->patchEntry->getPath();
+        $path = $patchEntry->getPath();
         $isMagentoExtendable = false;
 
         foreach ($this->m2->getListOfPathsToModules() as $modulePath => $moduleName) {
@@ -113,7 +110,7 @@ class GetAppCodePathFromVendorPath
         }
 
         if (!$isMagentoExtendable) {
-            return ''; // Not a magento module or library etc
+            return $patchEntry->fileWasRemoved() ? $this->getOriginalModulePath($patchEntry) : '';
         }
 
         if (!isset($pathToUse, $namespace, $module)) {
@@ -122,5 +119,78 @@ class GetAppCodePathFromVendorPath
 
         $finalPath = str_replace($pathToUse, "app/code/$namespace/$module/", $path);
         return $finalPath;
+    }
+
+    /**
+     * For a deleted file, walk up from its original directory to the Composer package root.
+     * The nearest etc/module.xml supplies the module name. Keep the path relative to that module.
+     * Cache each directory lookup, including misses, so other deleted files reuse the result.
+     *
+     * For magento/module-authorizenet/Model/Directpost.php in the original tree, try Model/etc/module.xml
+     * first, then etc/module.xml at the package root. Its Magento_Authorizenet declaration gives us
+     * app/code/Magento/Authorizenet/Model/Directpost.php.
+     *
+     * For example/bundle/src/removed/Model/Target.php, stop at src/removed/etc/module.xml.
+     * Its Example_Removed declaration gives us app/code/Example/Removed/Model/Target.php.
+     */
+    private function getOriginalModulePath(PatchEntry $patchEntry): string
+    {
+        $path = $patchEntry->getOriginalPath();
+        // The two sides share the path within the Composer package, but their roots can differ.
+        $parts = explode('/', ltrim($patchEntry->getPath(), './'), 4);
+        if (count($parts) !== 4) {
+            return '';
+        }
+        list(, $vendor, $package, $relative) = $parts;
+        if (!str_ends_with($path, "/$vendor/$package/$relative")) {
+            return '';
+        }
+
+        $packageRoot = substr($path, 0, -strlen($relative));
+        $root = str_starts_with($path, '/') ? '' : $this->m2->getMagentoRoot() . '/';
+        if (!is_file($root . $path)) {
+            return '';
+        }
+
+        // A Composer package can contain several modules. Only search ancestors inside that package.
+        for ($dir = dirname($path); str_starts_with($dir . '/', $packageRoot); $dir = dirname($dir)) {
+            if (!array_key_exists($dir, $this->originalModules)) {
+                $file = $root . $dir . '/etc/module.xml';
+                $this->originalModules[$dir] = is_file($file) ? $this->readModuleName($file) : null;
+            }
+            $module = $this->originalModules[$dir];
+            if ($module === '') {
+                return ''; // A malformed declaration must not fall through to a parent module.
+            }
+            if ($module !== null) {
+                return 'app/code/' . str_replace('_', '/', $module) . substr($path, strlen($dir));
+            }
+        }
+        return '';
+    }
+
+    /**
+     * Read the module declared directly under <config>. Modules in <sequence> are dependencies.
+     * For example, this declares Example_Removed and lists Example_Parent as a dependency.
+     *
+     * <config>
+     *     <module name="Example_Removed">
+     *         <sequence><module name="Example_Parent"/></sequence>
+     *     </module>
+     * </config>
+     *
+     * Return an empty string for an invalid declaration so the lookup stops at this module.
+     */
+    private function readModuleName(string $file): string
+    {
+        $previous = libxml_use_internal_errors(true);
+        try {
+            $xml = simplexml_load_file($file, \SimpleXMLElement::class, LIBXML_NONET);
+            $name = $xml === false ? '' : (string)($xml->xpath('/config/module/@name')[0] ?? '');
+            return preg_match('/^[A-Za-z0-9]+_[A-Za-z0-9]+$/D', $name) ? $name : '';
+        } finally {
+            libxml_clear_errors();
+            libxml_use_internal_errors($previous);
+        }
     }
 }

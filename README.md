@@ -6,6 +6,7 @@ All changes can be seen here https://github.com/convenient/convenient-magento2-u
 
 ## Fork Notice - Bugfixes
 
+- Fixed detection of customisations affected by removed modules, including preferences and plugins targeting deleted classes.
 - Fixed Symfony Console autoloading conflicts to support a wider array of Magento versions.
 - Improved Hyvä compatibility module resolution for template and JavaScript overrides.
 - Improved Hyvä theme fallback detection when store configuration is unavailable.
@@ -16,6 +17,7 @@ See [Checks available](docs/CHECKS_AVAILABLE.md) for detailed reporting behaviou
 
 | Level | Check name | Description |
 | --- | --- | --- |
+| WARN | Override target removed | Theme overrides left behind when an upgrade removes a PHTML template, JavaScript file or its entire module. |
 | INFO | System Configuration | Added, removed and changed fields. |
 | INFO | Content Security Policy | Added, removed and changed whitelist entries. |
 | INFO / WARN | REST WebAPI | Added, removed and changed routes, with warnings for overlapping customisations. |

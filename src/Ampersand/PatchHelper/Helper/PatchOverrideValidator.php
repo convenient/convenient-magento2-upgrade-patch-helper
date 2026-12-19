@@ -75,6 +75,7 @@ class PatchOverrideValidator
 
         $this->warnings = [
             Checks::TYPE_FILE_OVERRIDE => [],
+            Checks::TYPE_OVERRIDE_TARGET_REMOVED => [],
             Checks::TYPE_PREFERENCE => [],
             Checks::TYPE_PREFERENCE_REMOVED => [],
             Checks::TYPE_METHOD_PLUGIN => [],
@@ -397,6 +398,10 @@ class PatchOverrideValidator
      */
     public function getThreeWayDiffData()
     {
+        if ($this->patchEntry->fileWasRemoved()) {
+            return []; // There is no upgraded file for a three-way comparison.
+        }
+
         $projectDir = $this->m2->getMagentoRoot();
         $threeWayDiffData = [];
         foreach ($this->getWarnings() as $warnType => $warns) {

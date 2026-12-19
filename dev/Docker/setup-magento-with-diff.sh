@@ -130,6 +130,10 @@ if [[ "${WITH_HYVA:-1}" == "1" ]]; then
 fi
 echo "<span/>"  >> vendor/ampersand/upgrade-patch-helper-test-module/src/module/view/frontend/templates/checkout/something.phtml
 echo "<span/>"  >> vendor/ampersand/upgrade-patch-helper-test-module/src/theme/Magento_Checkout/templates/cart/form.phtml # ensure that third party theme modifications show as expected
+# Remove a whole module and two view files in a module that stays installed.
+rm -r vendor/ampersand/upgrade-patch-helper-test-module/src/removed
+rm vendor/ampersand/upgrade-patch-helper-test-module/src/module/view/frontend/templates/orphan.phtml
+rm vendor/ampersand/upgrade-patch-helper-test-module/src/module/view/frontend/web/js/orphan.js
 rm vendor/ampersand/upgrade-patch-helper-test-module/src/module/Model/ToPreferenceAndDelete.php
 rm vendor/ampersand/upgrade-patch-helper-test-module/src/module/Model/ToPreferenceAndExtendAndDelete.php
 echo '//not-meaningful'  >> vendor/ampersand/upgrade-patch-helper-test-module/src/module/Model/ToPreferenceAndIgnore.php

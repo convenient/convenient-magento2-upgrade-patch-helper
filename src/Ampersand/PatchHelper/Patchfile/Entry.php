@@ -53,6 +53,12 @@ class Entry
      */
     private $lines = [];
 
+    /** @var string[] */
+    private $diagnostics = [];
+
+    /** @var string[] */
+    private $notices = [];
+
     /**
      * @var null|string[]
      */
@@ -69,6 +75,36 @@ class Entry
         $this->directory = $directory;
         $this->newFilePath = $newFilepath;
         $this->originalFilePath = $originalFilepath;
+    }
+
+    /**
+     * Record a check failure, such as a plugin class that could not be loaded.
+     * Analyse writes it to stderr and fails the run when --php-strict-errors is set.
+     */
+    public function addDiagnostic(string $message): void
+    {
+        $this->diagnostics[$message] = $message;
+    }
+
+    /** @return string[] */
+    public function getDiagnostics(): array
+    {
+        return array_values($this->diagnostics);
+    }
+
+    /**
+     * Record an informational message, such as a preference that may be a virtual type.
+     * Analyse shows it only in verbose mode and never fails the run for it, even with --php-strict-errors.
+     */
+    public function addNotice(string $message): void
+    {
+        $this->notices[$message] = $message;
+    }
+
+    /** @return string[] */
+    public function getNotices(): array
+    {
+        return array_values($this->notices);
     }
 
     /**
@@ -333,6 +369,10 @@ class Entry
 
     public function applyToTheme(string $projectDir, string $overrideFile, int $fuzzFactor): ?bool
     {
+        if ($this->fileWasRemoved()) {
+            return null; // Never apply a vendor deletion to a local override.
+        }
+
         $overrideFilePathRelative = sanitize_filepath($projectDir, $overrideFile);
 
         if (str_starts_with($overrideFilePathRelative, 'vendor/')) {

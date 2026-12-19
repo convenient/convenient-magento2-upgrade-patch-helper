@@ -7,6 +7,7 @@
 - [WARN - Plugin Enabled](#warn---plugin-enabled)
 - [WARN - Plugin Disabled](#warn---plugin-disabled)
 - [WARN - Override (phtml/js/html)](#warn---override-phtmljshtml)
+- [WARN - Override target removed](#warn---override-target-removed)
 - [WARN - Redundant Override](#warn---redundant-override)
 - [WARN - DB schema added](#warn---db-schema-added)
 - [WARN - DB schema removed](#warn---db-schema-removed)
@@ -170,6 +171,22 @@ You have an override `app/design/frontend/Ampersand/theme/Magento_Checkout/templ
 If the upgrade changes `vendor/magento/module-checkout/view/frontend/templates/cart/form.phtml` you will get this warning.  
 
 Check the changes in the core file with your override/extension, it may be that some changes need to be ported across. 
+
+## WARN - Override target removed
+
+A theme still overrides a PHTML template or JavaScript file that the upgrade removed, either individually or along with its module.
+
+Example
+
+```
++-------+-------------------------+----------------------------------------------------------------------------------------------------+------------------------------------------------------------------------------+
+| Level | Type                    | File                                                                                               | To Check                                                                     |
++-------+-------------------------+----------------------------------------------------------------------------------------------------+------------------------------------------------------------------------------+
+| WARN  | Override target removed | vendor/ampersand/upgrade-patch-helper-test-module/src/removed/view/frontend/templates/orphan.phtml | app/design/frontend/Ampersand/theme/Ampersand_Removed/templates/orphan.phtml |
++-------+-------------------------+----------------------------------------------------------------------------------------------------+------------------------------------------------------------------------------+
+```
+
+Check whether the customisation should move to a replacement file or can be removed.
 
 ## WARN - Redundant override
 

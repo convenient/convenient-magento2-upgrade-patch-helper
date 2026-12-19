@@ -92,8 +92,8 @@ class FrontendFilePhtmlTest extends \PHPUnit\Framework\TestCase
 
         $entry = $entries[0];
 
-        $appCodeGetter = new GetAppCodePathFromVendorPath($this->m2, $entry);
-        $appCodeFilePath = $appCodeGetter->getAppCodePathFromVendorPath();
+        $appCodeGetter = new GetAppCodePathFromVendorPath($this->m2);
+        $appCodeFilePath = $appCodeGetter->getAppCodePathFromVendorPath($entry);
         $this->assertEquals(
             'app/code/Magento/Checkout/view/frontend/templates/cart/form.phtml',
             $appCodeFilePath
@@ -205,7 +205,7 @@ class FrontendFilePhtmlTest extends \PHPUnit\Framework\TestCase
                 $this->assertTrue($entry->fileWasModified());
                 $this->assertTrue($entry->vendorChangeIsMeaningful());
                 $warnings = $infos = $ignored = [];
-                $appCodePath = (new GetAppCodePathFromVendorPath($m2, $entry))->getAppCodePathFromVendorPath();
+                $appCodePath = (new GetAppCodePathFromVendorPath($m2))->getAppCodePathFromVendorPath($entry);
                 $check = new FrontendFilePhtml($m2, $entry, $appCodePath, $warnings, $infos, $ignored);
                 $this->assertTrue($check->canCheck());
                 $check->check();
@@ -431,6 +431,7 @@ class FrontendFilePhtmlTest extends \PHPUnit\Framework\TestCase
     {
         $entry = $this->getMockBuilder(\Ampersand\PatchHelper\Patchfile\Entry::class)->disableOriginalConstructor()->getMock();
         $entry->method('getPath')->willReturn($path);
+        $entry->method('fileWasRemoved')->willReturn(false);
         $resolver = $this->getMockBuilder(\Magento\Framework\View\Design\FileResolution\Fallback\Resolver\Minification::class)
             ->setMethods(['resolve'])->getMock();
         $resolver->method('resolve')->willReturnCallback(function ($type, $name, $area, $theme, $locale, $module) use ($resolvedModules, $path) {
@@ -438,7 +439,7 @@ class FrontendFilePhtmlTest extends \PHPUnit\Framework\TestCase
         });
         $m2->method('getMinificationResolver')->willReturn($resolver);
         $warnings = $infos = $ignored = [];
-        $appCodePath = (new GetAppCodePathFromVendorPath($m2, $entry))->getAppCodePathFromVendorPath();
+        $appCodePath = (new GetAppCodePathFromVendorPath($m2))->getAppCodePathFromVendorPath($entry);
         $cwd = getcwd();
         try {
             chdir($m2->getMagentoRoot());

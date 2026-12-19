@@ -105,8 +105,21 @@ class ClassPreferencePhp extends AbstractCheck
             return false;
         }
 
+        // Filter by namespace before reflection because a removed parent can prevent the preference from loading.
+        if (
+            $vendorNamespaces && !array_filter($vendorNamespaces, function ($namespace) use ($preference) {
+                return str_starts_with($preference, $namespace);
+            })
+        ) {
+            return false;
+        }
+
         try {
             $path = $this->getFilenameFromPhpClass($preference);
+        } catch (VirtualTypeException $exception) {
+            // A virtual type may have no class file. Keep this verbose-only and check the other declarations.
+            $this->patchEntry->addNotice($exception->getMessage());
+            return false;
         } catch (\Throwable $throwable) {
             $tmpPreference = str_replace('\Interceptor', '', $preference);
             $tmpPreference = trim($tmpPreference, '\\');
@@ -126,14 +139,8 @@ class ClassPreferencePhp extends AbstractCheck
             return false; // This preference is in the same module as the definition of the interface, do not report
         }
 
-        if (!empty($vendorNamespaces)) {
-            foreach ($vendorNamespaces as $vendorNamespace) {
-                if (str_starts_with($preference, $vendorNamespace)) {
-                    return true;
-                }
-            }
-
-            return false;
+        if ($vendorNamespaces) {
+            return true;
         }
 
         $pathsToIgnore = [

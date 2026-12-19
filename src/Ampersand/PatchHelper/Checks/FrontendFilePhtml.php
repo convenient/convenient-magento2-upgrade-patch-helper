@@ -29,12 +29,28 @@ class FrontendFilePhtml extends AbstractCheck
     public function check()
     {
         $file = $this->appCodeFilepath;
-        $type = $this->type;
-
-        if ($this->patchEntry->fileWasRemoved()) {
-            return; // The file was removed in this upgrade, so you cannot look for overrides for a non existant file
+        $removed = $this->patchEntry->fileWasRemoved();
+        $key = $this->type === 'static' ? '/web/' : '/templates/';
+        if (!$removed) {
+            $area = (strpos($file, '/adminhtml/') !== false) ? 'adminhtml' : 'frontend';
+            $this->checkArea($area, $key, false);
+            return;
         }
 
+        if (!preg_match('#^app/code/[^/]+/[^/]+/view/(frontend|adminhtml|base)' . $key . '#', $file, $matches)) {
+            return;
+        }
+        // Frontend and adminhtml have separate theme trees. Both can override the same view/base file.
+        $areas = $matches[1] === 'base' ? ['frontend', 'adminhtml'] : [$matches[1]];
+        foreach ($areas as $area) {
+            $this->checkArea($area, $key, true);
+        }
+    }
+
+    private function checkArea(string $area, string $key, bool $removed): void
+    {
+        $file = $this->appCodeFilepath;
+        $type = $this->type;
         $hyvaBaseThemes = $this->m2->getHyvaBaseThemes();
         $hyvaThemes = $this->m2->getHyvaThemes();
         $patchEntryFileIsHyvaBased = false;
@@ -42,7 +58,6 @@ class FrontendFilePhtml extends AbstractCheck
         $patchEntryFileIsCustomModuleBased = false;
 
         $parts = explode('/', $file);
-        $area = (strpos($file, '/adminhtml/') !== false) ? 'adminhtml' : 'frontend';
         if ($area === 'adminhtml') {
             $hyvaBaseThemes = $hyvaThemes = []; // Don't do any hyva checks for adminhtml templates
         }
@@ -75,7 +90,6 @@ class FrontendFilePhtml extends AbstractCheck
         $compatResolver = null;
 
         $module = $parts[2] . '_' . $parts[3];
-        $key = $type === 'static' ? '/web/' : '/templates/';
         $name = str_replace($key, '', strstr($file, $key));
         $themes = $this->m2->getCustomThemes($area);
         foreach ($themes as $theme) {
@@ -127,6 +141,10 @@ class FrontendFilePhtml extends AbstractCheck
             // (can happen when you have multiple custom theme inheritance and when you don't overwrite a certain
             // file in the deepest theme)
             foreach ($paths as $path) {
+                // Magento may resolve foo.js to foo.min.js. Identify the override by its theme directory.
+                if ($removed && !str_contains($path, '/' . $module . $key)) {
+                    continue; // A module fallback is not a surviving theme override.
+                }
                 if (str_contains($path, 'vendor/magento/')) {
                     continue; // This is a magento file, do not report magento<->magento overrides
                 }
@@ -139,7 +157,9 @@ class FrontendFilePhtml extends AbstractCheck
         }
 
         foreach ($warnings as $override) {
-            if ($this->patchEntry->isRedundantOverride($override)) {
+            if ($removed) {
+                $this->warnings[Checks::TYPE_OVERRIDE_TARGET_REMOVED][] = $override;
+            } elseif ($this->patchEntry->isRedundantOverride($override)) {
                 $this->warnings[Checks::TYPE_REDUNDANT_OVERRIDE][] = $override;
             } elseif ($this->patchEntry->vendorChangeIsNotMeaningful()) {
                 $this->ignored[Checks::TYPE_FILE_OVERRIDE][] = $override;
