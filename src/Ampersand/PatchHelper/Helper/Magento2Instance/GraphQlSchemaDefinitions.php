@@ -26,7 +26,7 @@ class GraphQlSchemaDefinitions
     }
 
     /**
-     * Prepare a map of GraphQL root-field identities to every schema.graphqls that contributes to them.
+     * Prepare a map of GraphQL field identities to every schema.graphqls that contributes to them.
      *
      * @return \Throwable[] Failures for individual files; valid contributors are retained.
      */
@@ -37,14 +37,14 @@ class GraphQlSchemaDefinitions
         foreach ($this->schemaFiles as $schemaFile) {
             try {
                 $relativeFile = sanitize_filepath($this->rootDir, $schemaFile);
-                foreach ($graphQlDefinitions->getDefinitionsFromFilepath($schemaFile) as $identity => $definition) {
+                foreach ($graphQlDefinitions->getFieldNamesFromFilepath($schemaFile) as $identity) {
                     $this->rootFieldDefinitions[$identity][] = $relativeFile;
                 }
             } catch (\Throwable $throwable) {
                 $errors[] = new \RuntimeException($schemaFile . ': ' . $throwable->getMessage(), 0, $throwable);
             }
         }
-        unset($graphQlDefinitions, $schemaFile, $relativeFile, $identity, $definition);
+        unset($graphQlDefinitions, $schemaFile, $relativeFile, $identity);
 
         ksort($this->rootFieldDefinitions);
         foreach ($this->rootFieldDefinitions as &$files) {

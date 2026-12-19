@@ -1,0 +1,6 @@
+type Query {
+    """
+    This "example" implements Foo.
+    """
+    example: String @doc(description: "The \"example\" implements Foo")
+}

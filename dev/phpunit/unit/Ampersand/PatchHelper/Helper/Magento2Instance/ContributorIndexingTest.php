@@ -25,6 +25,18 @@ class ContributorIndexingTest extends \PHPUnit\Framework\TestCase
         $this->assertInstanceOf(\InvalidArgumentException::class, $errors[0]->getPrevious());
     }
 
+    public function testGraphQlIndexesObjectFieldsFromDeclarationsAndExtensions(): void
+    {
+        $root = BASE_DIR . '/dev/phpunit/unit/resources/checks/GraphQLSchema';
+        $base = 'vendor/magento/module-sample/etc/schema.graphqls';
+        $extension = 'vendor/thirdparty/module-type-extension/etc/schema.graphqls';
+        $definitions = new GraphQlSchemaDefinitions($root, ["$root/$base", "$root/$extension"]);
+        $this->assertSame([], $definitions->prepare());
+        $fields = $definitions->getRootFieldDefinitions();
+        $this->assertSame([$base], $fields['Type SupportingType.supporting']);
+        $this->assertSame([$extension], $fields['Type StoreConfig.featureStatus']);
+    }
+
     public function testGraphQlIndexRetainsValidFilesOnBothSidesOfMalformedFile()
     {
         $root = BASE_DIR . '/dev/phpunit/unit/resources/checks/GraphQLSchema';

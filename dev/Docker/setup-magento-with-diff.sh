@@ -152,6 +152,12 @@ sed -i '0,/<route url="\/V1\/store\/storeViews" method="GET">/s//<route url="\/V
 cp vendor/ampersand/upgrade-patch-helper-test-module/src/module/etc/schema.after.graphqls vendor/ampersand/upgrade-patch-helper-test-module/src/module/etc/schema.graphqls
 cp vendor/ampersand/upgrade-patch-helper-test-module/src/module/etc/indexer.after.xml vendor/ampersand/upgrade-patch-helper-test-module/src/module/etc/indexer.xml
 sed -i '0,/storeConfig : StoreConfig /s//storeConfig : StoreConfig! /' vendor/magento/module-store-graph-ql/etc/schema.graphqls
+cat >> vendor/magento/module-store-graph-ql/etc/schema.graphqls <<'GRAPHQL'
+
+extend type CustomerToken {
+    upgradeHelperExtensionTarget: String
+}
+GRAPHQL
 sed -i '0,/): CustomerToken @resolver/s//): CustomerToken! @resolver/' vendor/magento/module-customer-graph-ql/etc/schema.graphqls
 if [[ "${WITH_HYVA:-1}" == "1" ]]; then
   cp vendor/hyva-themes/upgrade-patch-helper-test-cms/src/module/etc/hyva_cms/components.after.json vendor/hyva-themes/upgrade-patch-helper-test-cms/src/module/etc/hyva_cms/components.json

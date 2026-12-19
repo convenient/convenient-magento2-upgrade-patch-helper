@@ -550,6 +550,19 @@ class Entry
         return $this->getGraphQLSchemaDefinitions()->getDefinitions($this->newFilePath);
     }
 
+    /** @return string[]|null */
+    public function getOriginalGraphQLFieldNames(string $vendorFile)
+    {
+        // Use the original tree named in the diff. If its root is ambiguous, keep the warning.
+        $suffix = substr($this->newFilePath, strlen('vendor'));
+        if (!str_ends_with($this->originalFilePath, $suffix)) {
+            return null;
+        }
+        $root = substr($this->originalFilePath, 0, -strlen($suffix));
+        $path = $this->directory . '/' . $root . substr($vendorFile, strlen('vendor'));
+        return $this->getGraphQLSchemaDefinitions()->getFieldNamesFromFilepath($path);
+    }
+
     /** @return array<string, mixed> */
     public function getHyvaCmsDefinitionsFromOriginalFile()
     {

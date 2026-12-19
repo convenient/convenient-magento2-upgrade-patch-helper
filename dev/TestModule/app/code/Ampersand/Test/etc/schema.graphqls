@@ -11,3 +11,13 @@ type Mutation {
     upgradeHelperChangedMutation: String
     generateCustomerToken(email: String!, password: String!): CustomerToken
 }
+
+extend type StoreConfig {
+    upgradeHelperExtensionAdded: String
+    upgradeHelperExtensionChanged: String
+    upgradeHelperExtensionRemoved: String
+}
+
+extend type CustomerToken {
+    upgradeHelperExtensionTarget: String
+}

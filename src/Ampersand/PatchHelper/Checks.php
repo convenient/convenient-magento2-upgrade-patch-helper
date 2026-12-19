@@ -29,6 +29,10 @@ class Checks
     public const TYPE_GRAPHQL_MUTATION_ADDED = 'GraphQL Mutation added';
     public const TYPE_GRAPHQL_MUTATION_REMOVED = 'GraphQL Mutation removed';
     public const TYPE_GRAPHQL_MUTATION_CHANGED = 'GraphQL Mutation changed';
+    public const TYPE_GRAPHQL_TYPE_FIELD_ADDED = 'GraphQL Type Field added';
+    public const TYPE_GRAPHQL_TYPE_FIELD_REMOVED = 'GraphQL Type Field removed';
+    public const TYPE_GRAPHQL_TYPE_FIELD_CHANGED = 'GraphQL Type Field changed';
+    public const TYPE_GRAPHQL_TYPE_FIELD_TARGET_CHANGED = 'GraphQL Type Field target changed';
     public const TYPE_GRAPHQL_QUERY_TARGET_CHANGED = 'GraphQL Query target changed';
     public const TYPE_GRAPHQL_MUTATION_TARGET_CHANGED = 'GraphQL Mutation target changed';
     public const TYPE_PREFERENCE_REMOVED = 'Preference Removed';
@@ -78,7 +82,10 @@ class Checks
         self::TYPE_GRAPHQL_QUERY_REMOVED,
         self::TYPE_GRAPHQL_MUTATION_ADDED,
         self::TYPE_GRAPHQL_MUTATION_CHANGED,
-        self::TYPE_GRAPHQL_MUTATION_REMOVED
+        self::TYPE_GRAPHQL_MUTATION_REMOVED,
+        self::TYPE_GRAPHQL_TYPE_FIELD_ADDED,
+        self::TYPE_GRAPHQL_TYPE_FIELD_CHANGED,
+        self::TYPE_GRAPHQL_TYPE_FIELD_REMOVED
     ];
 
     /**

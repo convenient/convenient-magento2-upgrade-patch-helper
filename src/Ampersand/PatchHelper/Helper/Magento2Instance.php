@@ -491,7 +491,7 @@ class Magento2Instance
     }
 
     /**
-     * Prepare a map of GraphQL root-field identities to every schema.graphqls that contributes to them.
+     * Prepare a map of GraphQL field identities to every schema.graphqls that contributes to them.
      *
      * @return void
      */

@@ -1,0 +1,8 @@
+type Query {
+    removed: String
+    added: String
+}
+
+type Mutation {
+    removedMutation: String
+}

@@ -22,7 +22,7 @@ See [Checks available](docs/CHECKS_AVAILABLE.md) for detailed reporting behaviou
 | INFO | Indexer | Added, removed and changed indexers in `etc/indexer.xml`. |
 | INFO | Content Security Policy | Added, removed and changed whitelist entries. |
 | INFO / WARN | REST WebAPI | Added, removed and changed routes, with warnings for overlapping customisations. |
-| INFO / WARN | GraphQL | Added, removed and changed queries and mutations, with warnings for overlapping customisations. |
+| INFO / WARN | GraphQL | Added, removed and changed queries, mutations and fields in `extend type` declarations, with warnings for overlapping customisations. |
 | WARN | Hyvä CMS Components | Added, removed and changed components with overlapping declarations. |
 | WARN | Hyvä CMS JSON Includes | Added, removed and changed include fields that overlap with custom component definitions, plus references to removed fragments. |
 
