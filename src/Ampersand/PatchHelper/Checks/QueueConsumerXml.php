@@ -11,7 +11,8 @@ class QueueConsumerXml extends AbstractCheck
      */
     public function canCheck()
     {
-        return (str_ends_with($this->patchEntry->getPath(), '/etc/queue_consumer.xml'));
+        return str_ends_with($this->patchEntry->getPath(), '/etc/queue_consumer.xml')
+            || str_ends_with($this->patchEntry->getOriginalPath(), '/etc/queue_consumer.xml');
     }
 
     /**
@@ -21,22 +22,20 @@ class QueueConsumerXml extends AbstractCheck
      */
     public function check()
     {
-        foreach ($this->patchEntry->getAddedQueueConsumers() as $consumerName) {
-            $this->infos[Checks::TYPE_QUEUE_CONSUMER_ADDED][$consumerName] = $consumerName;
+        $original = $this->patchEntry->getQueueConsumerDefinitionsFromOriginalFile();
+        $current = $this->patchEntry->getQueueConsumerDefinitionsFromNewFile();
+
+        foreach ($current as $consumerName => $definition) {
+            if (!isset($original[$consumerName])) {
+                $this->infos[Checks::TYPE_QUEUE_CONSUMER_ADDED][$consumerName] = $definition['name'];
+            }
         }
 
-        foreach ($this->patchEntry->getRemovedQueueConsumers() as $consumerName) {
-            $this->infos[Checks::TYPE_QUEUE_CONSUMER_REMOVED][$consumerName] = $consumerName;
-        }
-
-        if (isset($this->infos[Checks::TYPE_QUEUE_CONSUMER_ADDED])) {
-            // If the same file has been added and removed within the one file, flag it as a change
-            foreach ($this->infos[Checks::TYPE_QUEUE_CONSUMER_ADDED] as $consumerAdded) {
-                if (isset($this->infos[Checks::TYPE_QUEUE_CONSUMER_REMOVED][$consumerAdded])) {
-                    $this->infos[Checks::TYPE_QUEUE_CONSUMER_CHANGED][$consumerAdded] = $consumerAdded;
-                    unset($this->infos[Checks::TYPE_QUEUE_CONSUMER_ADDED][$consumerAdded]);
-                    unset($this->infos[Checks::TYPE_QUEUE_CONSUMER_REMOVED][$consumerAdded]);
-                }
+        foreach ($original as $consumerName => $definition) {
+            if (!isset($current[$consumerName])) {
+                $this->infos[Checks::TYPE_QUEUE_CONSUMER_REMOVED][$consumerName] = $definition['name'];
+            } elseif ($definition !== $current[$consumerName]) {
+                $this->infos[Checks::TYPE_QUEUE_CONSUMER_CHANGED][$consumerName] = $definition['name'];
             }
         }
     }

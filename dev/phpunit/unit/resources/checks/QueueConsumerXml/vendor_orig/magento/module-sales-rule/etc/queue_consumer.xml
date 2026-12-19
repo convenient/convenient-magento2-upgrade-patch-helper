@@ -1,0 +1,15 @@
+<?xml version="1.0"?>
+<config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="urn:magento:framework-message-queue:etc/consumer.xsd">
+    <consumer
+        name="codegeneratorProcessor"
+        queue="codegenerator"
+        handler="Magento\SalesRule\Model\Coupon\Consumer::process" />
+    <consumer
+        name="sales.rule.update.coupon.usage"
+        queue="sales.rule.update.coupon.usage"
+        maxMessages="5000"
+        handler="Magento\SalesRule\Model\CouponUsageConsumer::process" />
+    <consumer name="batchProcessor" queue="batch" maxMessages="5000" />
+    <consumer name="unchanged" queue="unchanged" />
+</config>

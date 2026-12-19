@@ -40,6 +40,9 @@ class Entry
     /** @var IndexerDefinitions|null */
     private $indexerDefinitions;
 
+    /** @var QueueConsumers|null */
+    private $queueConsumers;
+
     /** @var ContentSecurityDefinitions|null */
     private $contentSecurityDefinitions;
 
@@ -416,39 +419,16 @@ class Entry
         return $this->getIndexerDefinitions()->getDefinitions($this->newFilePath);
     }
 
-    /**
-     * Get Added/Removed Queue Consumers
-     *
-     * @param string $modifiedLineType
-     * @return string[]
-     */
-    private function getAddedOrRemovedQueueConsumers(string $modifiedLineType = 'new')
+    /** @return array<int|string, array<string, string>> */
+    public function getQueueConsumerDefinitionsFromOriginalFile(): array
     {
-        if (pathinfo($this->newFilePath, PATHINFO_BASENAME) !== 'queue_consumer.xml') {
-            return [];
-        }
-        return (new QueueConsumers($this->getModifiedLines($this->getHunks())))
-            ->getConsumers($modifiedLineType);
+        return $this->getQueueConsumers()->getDefinitions($this->originalFilePath);
     }
 
-    /**
-     * Get Added Queue Consumers
-     *
-     * @return string[]
-     */
-    public function getAddedQueueConsumers()
+    /** @return array<int|string, array<string, string>> */
+    public function getQueueConsumerDefinitionsFromNewFile(): array
     {
-        return $this->getAddedOrRemovedQueueConsumers('new');
-    }
-
-    /**
-     * Get Removed Queue Consumers
-     *
-     * @return string[]
-     */
-    public function getRemovedQueueConsumers()
-    {
-        return $this->getAddedOrRemovedQueueConsumers('original');
+        return $this->getQueueConsumers()->getDefinitions($this->newFilePath);
     }
 
     /**
@@ -604,6 +584,15 @@ class Entry
             $this->webApiRestDefinitions = new WebApiRestDefinitions($this->directory);
         }
         return $this->webApiRestDefinitions;
+    }
+
+    /** @return QueueConsumers */
+    private function getQueueConsumers()
+    {
+        if ($this->queueConsumers === null) {
+            $this->queueConsumers = new QueueConsumers($this->directory);
+        }
+        return $this->queueConsumers;
     }
 
     /** @return IndexerDefinitions */

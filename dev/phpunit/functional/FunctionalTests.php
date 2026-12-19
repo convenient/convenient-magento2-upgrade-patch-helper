@@ -326,26 +326,11 @@ class FunctionalTests extends \PHPUnit\Framework\TestCase
      */
     public function testConsumersChangedDiff()
     {
-        copy(
-            BASE_DIR . '/dev/instances/magentom24nodb/vendor.patch',
-            BASE_DIR . '/dev/instances/magentom24nodb/vendor.patch.bak'
+        $command = $this->generateAnalyseCommand(
+            '/dev/instances/magentom24nodb',
+            '--show-info --sort-by-type --pad-table-columns 100 --filter vendor/magento/module-sales-rule/etc/queue_consumer.xml'
         );
-        copy(
-            BASE_DIR . '/dev/phpunit/functional/resources/changed-consumers.diff',
-            BASE_DIR . '/dev/instances/magentom24nodb/vendor.patch'
-        );
-        $this->assertFileEquals(
-            BASE_DIR . '/dev/phpunit/functional/resources/changed-consumers.diff',
-            BASE_DIR . '/dev/instances/magentom24nodb/vendor.patch',
-            "vendor.patch did not update for this test"
-        );
-
-        exec($this->generateAnalyseCommand('/dev/instances/magentom24nodb', '--show-info --sort-by-type --pad-table-columns 100'), $output, $return);
-
-        copy(
-            BASE_DIR . '/dev/instances/magentom24nodb/vendor.patch.bak',
-            BASE_DIR . '/dev/instances/magentom24nodb/vendor.patch'
-        );
+        exec($command, $output, $return);
         $this->assertEquals(0, $return, "The return code of the command was not zero");
 
         $lastLine = array_pop($output);

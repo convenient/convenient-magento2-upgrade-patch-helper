@@ -151,6 +151,7 @@ cp vendor/ampersand/upgrade-patch-helper-test-module/src/module/etc/webapi.after
 sed -i '0,/<route url="\/V1\/store\/storeViews" method="GET">/s//<route url="\/V1\/store\/storeViews" method="GET" secure="true">/' vendor/magento/module-store/etc/webapi.xml
 cp vendor/ampersand/upgrade-patch-helper-test-module/src/module/etc/schema.after.graphqls vendor/ampersand/upgrade-patch-helper-test-module/src/module/etc/schema.graphqls
 cp vendor/ampersand/upgrade-patch-helper-test-module/src/module/etc/indexer.after.xml vendor/ampersand/upgrade-patch-helper-test-module/src/module/etc/indexer.xml
+cp vendor/ampersand/upgrade-patch-helper-test-module/src/module/etc/queue_consumer.after.xml vendor/ampersand/upgrade-patch-helper-test-module/src/module/etc/queue_consumer.xml
 sed -i '0,/storeConfig : StoreConfig /s//storeConfig : StoreConfig! /' vendor/magento/module-store-graph-ql/etc/schema.graphqls
 cat >> vendor/magento/module-store-graph-ql/etc/schema.graphqls <<'GRAPHQL'
 
