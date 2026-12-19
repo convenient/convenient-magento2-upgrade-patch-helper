@@ -899,7 +899,7 @@ The check ignores `label`, `comment`, `sortOrder`, and `translate` changes. A ch
 
 ## INFO - CSP added
 
-An `etc/csp_whitelist.xml` declaration has been added.
+A `csp_whitelist.xml` declaration has been added in a module, a specific area or a theme.
 
 Example:
 
@@ -915,7 +915,7 @@ Review CSP customisations and integrations that may need the newly allowed sourc
 
 ## INFO - CSP removed
 
-An `etc/csp_whitelist.xml` declaration has been removed.
+A `csp_whitelist.xml` declaration has been removed from a module, a specific area or a theme.
 
 Example:
 
@@ -931,7 +931,7 @@ Review CSP customisations and integrations that may still depend on the removed 
 
 ## INFO - CSP changed
 
-An `etc/csp_whitelist.xml` declaration has changed.
+A `csp_whitelist.xml` declaration has changed in a module, a specific area or a theme.
 
 Example:
 

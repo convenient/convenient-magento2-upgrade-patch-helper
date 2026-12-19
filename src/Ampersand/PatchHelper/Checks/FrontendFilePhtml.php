@@ -47,6 +47,12 @@ class FrontendFilePhtml extends AbstractCheck
         }
     }
 
+    /**
+     * @param string $area The theme area to check (frontend or adminhtml).
+     * @param non-empty-string $key The /templates/ or /web/ directory that precedes the relative filename.
+     * @param bool $removed Whether the upgrade removed the original file.
+     * @return void
+     */
     private function checkArea(string $area, string $key, bool $removed): void
     {
         $file = $this->appCodeFilepath;
@@ -90,7 +96,7 @@ class FrontendFilePhtml extends AbstractCheck
         $compatResolver = null;
 
         $module = $parts[2] . '_' . $parts[3];
-        $name = str_replace($key, '', strstr($file, $key));
+        $name = explode($key, $file, 2)[1] ?? '';
         $themes = $this->m2->getCustomThemes($area);
         foreach ($themes as $theme) {
             $isHyva = isset($hyvaThemes[$theme->getCode()]);

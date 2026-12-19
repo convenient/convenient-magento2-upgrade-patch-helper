@@ -110,6 +110,13 @@ class GetAppCodePathFromVendorPath
         }
 
         if (!$isMagentoExtendable) {
+            // Use registered theme roots because the fallback directories omit admin themes.
+            if (str_ends_with($path, '/etc/csp_whitelist.xml')) {
+                $themeDir = $this->m2->getMagentoRoot() . '/' . dirname($path, 2);
+                if (in_array($themeDir, $this->m2->getListOfThemeCodesToPaths(), true)) {
+                    return $path;
+                }
+            }
             return $patchEntry->fileWasRemoved() ? $this->getOriginalModulePath($patchEntry) : '';
         }
 

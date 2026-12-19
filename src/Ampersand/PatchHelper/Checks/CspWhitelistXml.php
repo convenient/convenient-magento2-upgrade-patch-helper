@@ -11,8 +11,9 @@ class CspWhitelistXml extends AbstractCheck
      */
     public function canCheck()
     {
-        return str_ends_with($this->patchEntry->getPath(), '/etc/csp_whitelist.xml')
-            || str_ends_with($this->patchEntry->getOriginalPath(), '/etc/csp_whitelist.xml');
+        $whitelistPath = '~/etc/(?:[^/]+/)?csp_whitelist\.xml$~D';
+        return preg_match($whitelistPath, $this->patchEntry->getPath()) === 1
+            || preg_match($whitelistPath, $this->patchEntry->getOriginalPath()) === 1;
     }
 
     /**
@@ -46,7 +47,7 @@ class CspWhitelistXml extends AbstractCheck
                 }
             }
         } catch (\Throwable $throwable) {
-            throw new \InvalidArgumentException('etc/csp_whitelist.xml not parseable: ' . $throwable->getMessage());
+            throw new \InvalidArgumentException('csp_whitelist.xml not parseable: ' . $throwable->getMessage());
         }
     }
 }

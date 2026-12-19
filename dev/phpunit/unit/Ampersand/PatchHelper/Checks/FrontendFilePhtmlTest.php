@@ -1,8 +1,10 @@
 <?php
 
 use Ampersand\PatchHelper\Checks;
+use Ampersand\PatchHelper\Checks\FrontendFileJs;
 use Ampersand\PatchHelper\Checks\FrontendFilePhtml;
 use Ampersand\PatchHelper\Helper\Magento2Instance;
+use Ampersand\PatchHelper\Patchfile\Entry;
 use Ampersand\PatchHelper\Patchfile\Reader;
 use Ampersand\PatchHelper\Service\GetAppCodePathFromVendorPath;
 use Hyva\CompatModuleFallback\Model\CompatModuleRegistry;
@@ -16,6 +18,36 @@ class FrontendFilePhtmlTest extends \PHPUnit\Framework\TestCase
 
     /** @var \Magento\Framework\View\Design\FileResolution\Fallback\Resolver\Minification|\PHPUnit\Framework\MockObject\MockObject */
     private $minificationResolver;
+
+    public function nestedViewFiles(): array
+    {
+        return [
+            [FrontendFilePhtml::class, 'templates/foo/templates/bar.phtml', 'foo/templates/bar.phtml', false],
+            [FrontendFilePhtml::class, 'templates/foo/templates/bar.phtml', 'foo/templates/bar.phtml', true],
+            [FrontendFileJs::class, 'web/js/web/foo.js', 'js/web/foo.js', false],
+            [FrontendFileJs::class, 'web/js/web/foo.js', 'js/web/foo.js', true],
+        ];
+    }
+
+    /** @dataProvider nestedViewFiles */
+    public function testNestedViewDirectoriesArePreserved(string $check, string $path, string $name, bool $removed): void
+    {
+        $m2 = $this->compatibilityInstance('frontend', 'Example/theme');
+        $entry = $this->createMock(Entry::class);
+        $entry->method('getPath')->willReturn('vendor/test/original/view/frontend/' . $path);
+        $entry->method('fileWasRemoved')->willReturn($removed);
+        $resolver = $this->getMockBuilder(\Magento\Framework\View\Design\FileResolution\Fallback\Resolver\Minification::class)
+            ->setMethods(['resolve'])->getMock();
+        $resolver->method('resolve')->willReturnCallback(function ($type, $file) use (&$resolved) {
+            $resolved = $file;
+            return false;
+        });
+        $m2->method('getMinificationResolver')->willReturn($resolver);
+
+        $warnings = $infos = $ignored = [];
+        (new $check($m2, $entry, 'app/code/Test/Original/view/frontend/' . $path, $warnings, $infos, $ignored))->check();
+        $this->assertSame($name, $resolved);
+    }
 
     public function testFrontendFilePhtml()
     {

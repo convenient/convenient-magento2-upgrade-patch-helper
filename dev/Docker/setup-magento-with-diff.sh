@@ -169,6 +169,8 @@ cp vendor/ampersand/upgrade-patch-helper-test-module/src/module/etc/adminhtml/sy
 
 if [[ "$MAGE_TO" == 2.4* ]]; then
   sed -i 's|https://before.functional-csp.example|https://after.functional-csp.example|' vendor/ampersand/upgrade-patch-helper-test-module/src/module/etc/csp_whitelist.xml
+  cp vendor/ampersand/upgrade-patch-helper-test-module/src/module/etc/adminhtml/csp_whitelist.after.xml vendor/ampersand/upgrade-patch-helper-test-module/src/module/etc/adminhtml/csp_whitelist.xml
+  cp vendor/ampersand/upgrade-patch-helper-test-module/src/theme/etc/csp_whitelist.after.xml vendor/ampersand/upgrade-patch-helper-test-module/src/theme/etc/csp_whitelist.xml
 fi
 
 if [[ "$MAGE_TO" == 2.3* ]]; then
