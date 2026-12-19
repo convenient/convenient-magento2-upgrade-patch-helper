@@ -110,6 +110,9 @@ class PatchOverrideValidator
             Checks::TYPE_QUEUE_CONSUMER_CHANGED => [],
             Checks::TYPE_QUEUE_CONSUMER_ADDED => [],
             Checks::TYPE_QUEUE_CONSUMER_REMOVED => [],
+            Checks::TYPE_INDEXER_ADDED => [],
+            Checks::TYPE_INDEXER_CHANGED => [],
+            Checks::TYPE_INDEXER_REMOVED => [],
             Checks::TYPE_SYSTEM_CONFIG_ADDED => [],
             Checks::TYPE_SYSTEM_CONFIG_REMOVED => [],
             Checks::TYPE_SYSTEM_CONFIG_CHANGED => [],
@@ -172,6 +175,14 @@ class PatchOverrideValidator
                 $this->ignored
             ),
             new Checks\QueueConsumerXml(
+                $m2,
+                $patchEntry,
+                $this->appCodeFilepath,
+                $this->warnings,
+                $this->infos,
+                $this->ignored
+            ),
+            new Checks\IndexerXml(
                 $m2,
                 $patchEntry,
                 $this->appCodeFilepath,

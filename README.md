@@ -19,6 +19,7 @@ See [Checks available](docs/CHECKS_AVAILABLE.md) for detailed reporting behaviou
 | --- | --- | --- |
 | WARN | Override target removed | Theme overrides left behind when an upgrade removes a PHTML template, JavaScript file or its entire module. |
 | INFO | System Configuration | Added, removed and changed fields. |
+| INFO | Indexer | Added, removed and changed indexers in `etc/indexer.xml`. |
 | INFO | Content Security Policy | Added, removed and changed whitelist entries. |
 | INFO / WARN | REST WebAPI | Added, removed and changed routes, with warnings for overlapping customisations. |
 | INFO / WARN | GraphQL | Added, removed and changed queries and mutations, with warnings for overlapping customisations. |
@@ -51,6 +52,7 @@ This tool covers all major Magento customisations and extension points
 - PHP preferences and plugins
 - Template, layout, and JS overrides
 - Queue consumers
+- Indexer declarations
 - Hyvä CMS components
 - Database schema and data patches
 

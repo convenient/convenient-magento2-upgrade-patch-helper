@@ -10,6 +10,9 @@ class Checks
     public const TYPE_QUEUE_CONSUMER_ADDED = 'Queue consumer added';
     public const TYPE_QUEUE_CONSUMER_REMOVED = 'Queue consumer removed';
     public const TYPE_QUEUE_CONSUMER_CHANGED = 'Queue consumer changed';
+    public const TYPE_INDEXER_ADDED = 'Indexer added';
+    public const TYPE_INDEXER_REMOVED = 'Indexer removed';
+    public const TYPE_INDEXER_CHANGED = 'Indexer changed';
     public const TYPE_SYSTEM_CONFIG_ADDED = 'System config added';
     public const TYPE_SYSTEM_CONFIG_REMOVED = 'System config removed';
     public const TYPE_SYSTEM_CONFIG_CHANGED = 'System config changed';

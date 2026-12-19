@@ -7,6 +7,7 @@ use Ampersand\PatchHelper\Patchfile\Entry\ContentSecurityDefinitions;
 use Ampersand\PatchHelper\Patchfile\Entry\DatabaseTableDefinitions;
 use Ampersand\PatchHelper\Patchfile\Entry\GraphQLSchemaDefinitions;
 use Ampersand\PatchHelper\Patchfile\Entry\HyvaCmsDefinitions;
+use Ampersand\PatchHelper\Patchfile\Entry\IndexerDefinitions;
 use Ampersand\PatchHelper\Patchfile\Entry\InterceptablePhpFunctions;
 use Ampersand\PatchHelper\Patchfile\Entry\QueueConsumers;
 use Ampersand\PatchHelper\Patchfile\Entry\SystemConfigDefinitions;
@@ -35,6 +36,9 @@ class Entry
 
     /** @var DatabaseTableDefinitions|null */
     private $databaseTableDefinitions;
+
+    /** @var IndexerDefinitions|null */
+    private $indexerDefinitions;
 
     /** @var ContentSecurityDefinitions|null */
     private $contentSecurityDefinitions;
@@ -400,6 +404,18 @@ class Entry
         return $patchResult === 0;
     }
 
+    /** @return array<int|string, array{label: string, value: mixed[]}> */
+    public function getIndexerDefinitionsFromOriginalFile()
+    {
+        return $this->getIndexerDefinitions()->getDefinitions($this->originalFilePath);
+    }
+
+    /** @return array<int|string, array{label: string, value: mixed[]}> */
+    public function getIndexerDefinitionsFromNewFile()
+    {
+        return $this->getIndexerDefinitions()->getDefinitions($this->newFilePath);
+    }
+
     /**
      * Get Added/Removed Queue Consumers
      *
@@ -575,6 +591,15 @@ class Entry
             $this->webApiRestDefinitions = new WebApiRestDefinitions($this->directory);
         }
         return $this->webApiRestDefinitions;
+    }
+
+    /** @return IndexerDefinitions */
+    private function getIndexerDefinitions()
+    {
+        if ($this->indexerDefinitions === null) {
+            $this->indexerDefinitions = new IndexerDefinitions($this->directory);
+        }
+        return $this->indexerDefinitions;
     }
 
     /**

@@ -40,6 +40,9 @@
 - [INFO - CSP added](#info---csp-added)
 - [INFO - CSP removed](#info---csp-removed)
 - [INFO - CSP changed](#info---csp-changed)
+- [INFO - Indexer added](#info---indexer-added)
+- [INFO - Indexer removed](#info---indexer-removed)
+- [INFO - Indexer changed](#info---indexer-changed)
 - [INFO - REST WebAPI added](#info---rest-webapi-added)
 - [INFO - REST WebAPI removed](#info---rest-webapi-removed)
 - [INFO - REST WebAPI changed](#info---rest-webapi-changed)
@@ -845,6 +848,48 @@ Example:
 ```
 
 Review the upgrade patch for the previous and replacement definitions, then check CSP customisations and integrations for compatibility.
+
+## INFO - Indexer added
+
+A declaration in `etc/indexer.xml` introduces an indexer ID.
+
+Example
+
+```
++-------+---------------+------------------------------------------------------------------------------+------------------------------+
+| Level | Type          | File                                                                         | To Check                     |
++-------+---------------+------------------------------------------------------------------------------+------------------------------+
+| INFO  | Indexer added | vendor/ampersand/upgrade-patch-helper-test-module/src/module/etc/indexer.xml | upgrade_helper_indexer_added |
++-------+---------------+------------------------------------------------------------------------------+------------------------------+
+```
+
+## INFO - Indexer removed
+
+An indexer ID was removed from `etc/indexer.xml`.
+
+Example
+
+```
++-------+-----------------+------------------------------------------------------------------------------+--------------------------------+
+| Level | Type            | File                                                                         | To Check                       |
++-------+-----------------+------------------------------------------------------------------------------+--------------------------------+
+| INFO  | Indexer removed | vendor/ampersand/upgrade-patch-helper-test-module/src/module/etc/indexer.xml | upgrade_helper_indexer_removed |
++-------+-----------------+------------------------------------------------------------------------------+--------------------------------+
+```
+
+## INFO - Indexer changed
+
+An indexer keeps its ID and its declaration changes in `etc/indexer.xml`.
+
+Example
+
+```
++-------+-----------------+------------------------------------------------------------------------------+--------------------------------+
+| Level | Type            | File                                                                         | To Check                       |
++-------+-----------------+------------------------------------------------------------------------------+--------------------------------+
+| INFO  | Indexer changed | vendor/ampersand/upgrade-patch-helper-test-module/src/module/etc/indexer.xml | upgrade_helper_indexer_changed |
++-------+-----------------+------------------------------------------------------------------------------+--------------------------------+
+```
 
 ## INFO - REST WebAPI added
 

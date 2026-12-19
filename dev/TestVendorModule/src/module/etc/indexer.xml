@@ -1,0 +1,10 @@
+<?xml version="1.0"?>
+<config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="urn:magento:framework:Indexer/etc/indexer.xsd">
+    <indexer id="upgrade_helper_indexer_changed" view_id="upgrade_helper_indexer_changed" class="Ampersand\TestVendor\Model\Indexer\FixtureAction">
+        <title translate="true">Previous fixture indexer title</title>
+    </indexer>
+    <indexer id="upgrade_helper_indexer_removed" view_id="upgrade_helper_indexer_removed" class="Ampersand\TestVendor\Model\Indexer\FixtureAction">
+        <title translate="true">Removed fixture indexer</title>
+    </indexer>
+</config>
