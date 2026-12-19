@@ -26,20 +26,39 @@ class DatabaseTableDefinitions
             return [];
         }
 
-        $xml = simplexml_load_file($filepath);
-        $schemaData = json_decode(json_encode((array)$xml), true);
-        $tables = [];
-        recur_ksort($schemaData['table']);
-        $tablesToProcess = $schemaData['table'];
-        if (isset($schemaData['table']['@attributes'])) {
-            $tablesToProcess = [$schemaData['table']];
+        $xml = simplexml_load_file($filepath, \SimpleXMLElement::class, LIBXML_NONET);
+        if ($xml === false) {
+            throw new \InvalidArgumentException("Unable to parse db_schema.xml: $file");
         }
 
-        foreach ($tablesToProcess as $tableDefinition) {
-            $tableName = $tableDefinition['@attributes']['name'];
+        $tables = [];
+        foreach ($xml->table as $table) {
+            $tableName = (string)$table['name'];
+            $tableDefinition = $this->getDefinition($table);
+            recur_ksort($tableDefinition);
             $tables[$tableName] = $tableDefinition;
             $tables[$tableName]['amp_upgrade_hash'] = md5(serialize($tableDefinition));
         }
         return $tables;
+    }
+
+    /** @return array<string, mixed> */
+    private function getDefinition(\SimpleXMLElement $node): array
+    {
+        $definition = [];
+        foreach ($node->attributes() as $name => $value) {
+            $definition['@attributes'][$name] = (string)$value;
+        }
+        // Magento maps xsi:type to the column or constraint type. See interpretAttributes() in
+        // ./vendor/magento/framework/Setup/Declaration/Schema/Config/Converter.php.
+        // SimpleXML skips namespaced attributes unless we request their namespace explicitly.
+        $type = $node->attributes('http://www.w3.org/2001/XMLSchema-instance')['type'] ?? null;
+        if ($type !== null) {
+            $definition['@attributes']['xsi:type'] = (string)$type;
+        }
+        foreach ($node->children() as $child) {
+            $definition[$child->getName()][] = $this->getDefinition($child);
+        }
+        return $definition;
     }
 }

@@ -2,6 +2,7 @@
 
 use Ampersand\PatchHelper\Checks\DbSchemaXml;
 use Ampersand\PatchHelper\Helper\Magento2Instance;
+use Ampersand\PatchHelper\Patchfile\Entry;
 use Ampersand\PatchHelper\Patchfile\Reader;
 use Ampersand\PatchHelper\Service\GetAppCodePathFromVendorPath;
 
@@ -38,6 +39,39 @@ class DbSchemaXmlTest extends \PHPUnit\Framework\TestCase
                     'vendor/ampersand/upgrade-patch-helper-test-module-2/' => 'Ampersand_UpgradePatchHelperTestModule2',
                 ]
             );
+    }
+
+    public function testEmptySchemaListsNoTablesAndAnUpgradeCanRemoveTheLastTable(): void
+    {
+        $this->assertSame(
+            ['DB schema removed' => ['last_table' => 'last_table']],
+            $this->getSchemaInfos('removes-last-table')
+        );
+    }
+
+    public function testChangesToTypeOrPaddingAloneAreReported(): void
+    {
+        $this->assertSame([
+            'DB schema changed' => [
+                'column_type' => 'column_type',
+                'constraint_type' => 'constraint_type',
+                'column_padding' => 'column_padding'
+            ]
+        ], $this->getSchemaInfos('attribute-changes'));
+    }
+
+    /** @return array<string, array<string, string>> */
+    private function getSchemaInfos(string $fixture): array
+    {
+        $file = "/ampersand/upgrade-patch-helper-test-module/src/$fixture/etc/db_schema.xml";
+        $entry = new Entry($this->testResourcesDir, 'vendor' . $file, 'vendor_orig' . $file);
+        $appCodePath = (new GetAppCodePathFromVendorPath($this->m2))->getAppCodePathFromVendorPath($entry);
+        $this->m2->method('getDbSchemaPrimaryDefinition')->willReturn([]);
+
+        $warnings = $infos = $ignored = [];
+        (new DbSchemaXml($this->m2, $entry, $appCodePath, $warnings, $infos, $ignored))->check();
+        $this->assertSame([], $warnings);
+        return $infos;
     }
 
     /**

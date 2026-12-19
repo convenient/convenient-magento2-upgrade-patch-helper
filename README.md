@@ -11,6 +11,7 @@ All changes can be seen here https://github.com/convenient/convenient-magento2-u
 - Improved Hyvä compatibility module resolution for template and JavaScript overrides.
 - Improved Hyvä theme fallback detection when store configuration is unavailable.
 - Fixed detection of multiline queue consumer declarations and false positives from formatting changes.
+- Fixed detection of xsi:type-only changes to database columns and constraints, and removal of the final table in `db_schema.xml`.
 
 ## Fork Notice - New Checks
 
