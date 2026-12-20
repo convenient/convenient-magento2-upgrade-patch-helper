@@ -336,7 +336,7 @@ class Entry
             // We are trying to see if we have a plugin on a file which has only been created/removed
             // We can't do this analysis without the file contents of both before and after so cannot scan
             //
-            // These have specific handling within ClassPlugin.php
+            // These have specific handling within ClassPluginPhp.php
             return [];
         }
         $this->affectedPhpFunctions = (new InterceptablePhpFunctions(
@@ -346,6 +346,20 @@ class Entry
             $this->getModifiedLines($this->getHunks())
         ))->getFunctions();
         return $this->affectedPhpFunctions;
+    }
+
+    /**
+     * Read the parent and interfaces of an upgraded plugin target without loading the class.
+     *
+     * @param string $class
+     * @return string[]
+     */
+    public function getDeclaredPhpAncestors(string $class): array
+    {
+        return InterceptablePhpFunctions::getDeclaredAncestors(
+            file_get_contents($this->directory . DIRECTORY_SEPARATOR . $this->newFilePath),
+            $class
+        );
     }
 
     /**

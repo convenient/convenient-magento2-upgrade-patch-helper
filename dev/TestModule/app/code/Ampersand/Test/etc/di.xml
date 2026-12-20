@@ -41,7 +41,8 @@
                 </arguments>
         </type>
 
-        <virtualType name="somethingVirtualPlugin" type="Ampersand\Test\Plugin\AdobeImsUserProfileVirtual">
+        <virtualType name="somethingVirtualPlugin" type="userProfilePlugin"/>
+        <virtualType name="userProfilePlugin" type="Ampersand\Test\Plugin\AdobeImsUserProfileVirtual">
         </virtualType>
 
 </config>

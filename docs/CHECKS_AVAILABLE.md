@@ -1145,8 +1145,6 @@ Example
 +-------+--------------------------+----------------------------------------------------------------------------------+----------------------------------------------+
 ```
 
-Review the new field on the extended type.
-
 ## INFO - GraphQL Type Field removed
 
 A field has been removed from an `extend type` declaration in `etc/schema.graphqls`.
@@ -1161,8 +1159,6 @@ Example
 +-------+----------------------------+----------------------------------------------------------------------------------+------------------------------------------------+
 ```
 
-Review clients and integrations that request the removed field.
-
 ## INFO - GraphQL Type Field changed
 
 A field in an `extend type` declaration keeps its name but its contract has changed.
@@ -1176,8 +1172,6 @@ Example
 | INFO  | GraphQL Type Field changed | vendor/ampersand/upgrade-patch-helper-test-module/src/module/etc/schema.graphqls | Type StoreConfig.upgradeHelperExtensionChanged |
 +-------+----------------------------+----------------------------------------------------------------------------------+------------------------------------------------+
 ```
-
-Review changes to the field’s arguments, return type, nullability or directives.
 
 ## INFO - DB schema added	    
 A `db_schema.xml` affecting the highlighted table has been added.  

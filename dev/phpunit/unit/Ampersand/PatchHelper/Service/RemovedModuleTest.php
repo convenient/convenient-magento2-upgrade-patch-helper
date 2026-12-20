@@ -89,7 +89,12 @@ class RemovedModuleTest extends \PHPUnit\Framework\TestCase
             'frontend' => ['preferences' => [$target => 'MissingPreference']],
             'global' => [
                 'preferences' => [$target => $preference],
-                $target => ['plugins' => ['example' => ['instance' => $plugin]]],
+                // Both spellings refer to the same deleted target. The later declaration disables one plugin.
+                "\\$target" => ['plugins' => [
+                    'example' => ['instance' => $plugin],
+                    'obsolete' => ['instance' => 'MissingPlugin', 'disabled' => false],
+                ]],
+                $target => ['plugins' => ['obsolete' => ['disabled' => true]]],
             ],
         ]);
         $config = $this->getMockBuilder(\Magento\Framework\ObjectManager\ConfigInterface::class)
@@ -100,7 +105,17 @@ class RemovedModuleTest extends \PHPUnit\Framework\TestCase
         $path = self::MODULE . 'Model/Target.php';
         $entry = new Entry(self::ROOT, 'vendor/' . $path, 'backups/before-upgrade/' . $path);
         $validator = new PatchOverrideValidator($this->magento, $entry, $this->resolve($path), []);
-        $validator->validate();
+        $load = static function ($class) use ($target) {
+            if ($class === $target) {
+                throw new \Error('A deleted target must not be autoloaded');
+            }
+        };
+        spl_autoload_register($load, true, true);
+        try {
+            $validator->validate();
+        } finally {
+            spl_autoload_unregister($load);
+        }
 
         $this->assertSame([$preference], $validator->getWarnings()['Preference Removed']);
         $this->assertSame([$plugin . '::beforeExecute'], $validator->getWarnings()['Plugin Disabled']);

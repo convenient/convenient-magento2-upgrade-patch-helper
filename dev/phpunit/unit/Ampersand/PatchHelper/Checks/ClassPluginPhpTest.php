@@ -259,4 +259,153 @@ class ClassPluginPhpTest extends \PHPUnit\Framework\TestCase
         ];
         $this->assertEquals($expectedWarnings, $warnings);
     }
+
+    /** A missing parent prevents reflection, but the patch still identifies the changed public method. */
+    public function testDirectPluginsSurviveTargetAutoloadFailure(): void
+    {
+        $target = 'Magento\AdobeIms\Model\UserProfile';
+        $this->m2->method('getAreaConfig')->willReturn([
+            'global' => [$target => ['plugins' => ['direct' => ['instance' => 'Some_Plugin_Class']]]],
+        ]);
+        $entry = (new Reader($this->testResourcesDir . 'vendor.patch'))->getFiles()[0];
+        $path = (new GetAppCodePathFromVendorPath($this->m2))->getAppCodePathFromVendorPath($entry);
+        $warnings = $infos = $ignored = [];
+        $load = static function ($class) use ($target) {
+            if ($class === $target) {
+                throw new \Error('Missing parent class');
+            }
+        };
+        spl_autoload_register($load, true, true);
+        try {
+            (new ClassPluginPhp($this->m2, $entry, $path, $warnings, $infos, $ignored, []))->check();
+        } finally {
+            spl_autoload_unregister($load);
+        }
+        $this->assertSame(["Could not inspect plugin target $target: Missing parent class"], $entry->getDiagnostics());
+        $this->assertSame(['Plugin' => [
+            'Some_Plugin_Class::beforeGetUpdatedAt',
+            'Some_Plugin_Class::afterGetUpdatedAt',
+            'Some_Plugin_Class::aroundGetUpdatedAt',
+        ]], $warnings);
+    }
+
+    /**
+     * A missing parent affects coverage only when the inherited plugin is in scope.
+     *
+     * @testWith ["Some_", true]
+     *           ["Other_", false]
+     */
+    public function testInheritedPluginCoverageWhenTargetCannotLoad(string $namespace, bool $inScope): void
+    {
+        $target = 'Magento\AdobeIms\Model\BrokenBusinessLogic';
+        $this->m2->method('getAreaConfig')->willReturn([
+            'global' => ['Magento\AdobeIms\Model\BusinessLogicInterface' => [
+                'plugins' => ['inherited' => ['instance' => 'Some_Plugin_Class']],
+            ]],
+        ]);
+        $file = 'vendor/magento/module-adobe-ims/Model/BrokenBusinessLogic.php';
+        $entry = new \Ampersand\PatchHelper\Patchfile\Entry($this->testResourcesDir, $file, 'original/' . $file);
+        $path = (new GetAppCodePathFromVendorPath($this->m2))->getAppCodePathFromVendorPath($entry);
+        $warnings = $infos = $ignored = [];
+        $load = function ($class) use ($target, $file) {
+            if ($class === $target) {
+                require $this->testResourcesDir . $file;
+            }
+        };
+        spl_autoload_register($load, true, true);
+        try {
+            (new ClassPluginPhp($this->m2, $entry, $path, $warnings, $infos, $ignored, [$namespace]))->check();
+        } finally {
+            spl_autoload_unregister($load);
+        }
+        $this->assertSame([], $warnings);
+        if (!$inScope) {
+            $this->assertSame([], $entry->getDiagnostics());
+            return;
+        }
+        $this->assertCount(1, $entry->getDiagnostics());
+        $this->assertStringContainsString("Could not inspect plugin target $target", $entry->getDiagnostics()[0]);
+        $this->assertStringContainsString('MissingParent', $entry->getDiagnostics()[0]);
+    }
+
+    /** An autoload failure on a new class must not be interpreted as a deletion. */
+    public function testUnresolvedAddedTargetDoesNotDisablePlugins(): void
+    {
+        $this->m2->method('getAreaConfig')->willReturn([
+            'global' => [
+                'Magento\AdobeIms\Model\MissingTarget' => [
+                    'plugins' => ['example' => ['instance' => 'Some_Plugin_Class']],
+                ],
+            ],
+        ]);
+        $entry = $this->createMock(\Ampersand\PatchHelper\Patchfile\Entry::class);
+        $entry->method('getPath')->willReturn('vendor/magento/module-adobe-ims/Model/MissingTarget.php');
+        $entry->method('fileWasAdded')->willReturn(true);
+        $entry->expects($this->once())->method('addDiagnostic')->with(
+            'Could not inspect plugin target Magento\AdobeIms\Model\MissingTarget: class could not be loaded.'
+        );
+        $path = (new GetAppCodePathFromVendorPath($this->m2))->getAppCodePathFromVendorPath($entry);
+        $warnings = $infos = $ignored = [];
+        (new ClassPluginPhp($this->m2, $entry, $path, $warnings, $infos, $ignored, []))->check();
+        $this->assertSame([], $warnings);
+    }
+
+    /** A final class cannot be intercepted even if it implements a plugin target. */
+    public function testModifiedFinalClassCannotInheritAnInterfacePlugin(): void
+    {
+        $this->m2->method('getAreaConfig')->willReturn([
+            'global' => [
+                'Magento\AdobeIms\Model\BusinessLogicInterface' => [
+                    'plugins' => ['example' => ['instance' => 'Some_Plugin_Class']],
+                ],
+            ],
+        ]);
+        $entry = $this->createMock(\Ampersand\PatchHelper\Patchfile\Entry::class);
+        $entry->method('getPath')->willReturn('vendor/magento/module-adobe-ims/Model/FinalBusinessLogic.php');
+        $entry->method('getAffectedInterceptablePhpFunctions')->willReturn(['getupdatedat' => 'getUpdatedAt']);
+        $path = (new GetAppCodePathFromVendorPath($this->m2))->getAppCodePathFromVendorPath($entry);
+        $warnings = $infos = $ignored = [];
+        (new ClassPluginPhp($this->m2, $entry, $path, $warnings, $infos, $ignored, []))->check();
+        $this->assertSame([], $warnings);
+    }
+
+    /** The second interface overrides the first plugin and the class disables another by name. */
+    public function testCreatedClassInheritsAnInterfacePlugin(): void
+    {
+        $this->m2->method('getAreaConfig')->willReturn([
+            'global' => [
+                'instanceTypes' => ['virtualPlugin' => 'Some_Plugin_Class_On_Created_Target'],
+                'Magento\AdobeIms\Model\BusinessLogicInterface' => [
+                    'plugins' => [
+                        'missing' => ['instance' => 'UnresolvedTestPlugin'],
+                        'inherited' => ['instance' => 'Some_Plugin_Class'],
+                        'disabledByTarget' => ['instance' => 'DisabledInheritedPlugin'],
+                    ],
+                ],
+                'Magento\AdobeIms\Model\UpdatedBusinessLogicInterface' => [
+                    'plugins' => ['inherited' => ['instance' => 'virtualPlugin']],
+                ],
+                'Magento\AdobeIms\Model\NewBusinessLogic' => [
+                    'plugins' => [
+                        'disabled' => ['instance' => 'DisabledTestPlugin', 'disabled' => true],
+                        'disabledByTarget' => ['disabled' => true],
+                    ],
+                ],
+            ],
+        ]);
+        $entry = (new Reader($this->testResourcesDir . 'vendor.patch'))->getFiles()[2];
+        $path = (new GetAppCodePathFromVendorPath($this->m2))->getAppCodePathFromVendorPath($entry);
+        $warnings = $infos = $ignored = [];
+        (new ClassPluginPhp($this->m2, $entry, $path, $warnings, $infos, $ignored, []))->check();
+
+        $this->assertSame(['Plugin Enabled' => [
+            'Some_Plugin_Class_On_Created_Target::beforeGetUpdatedAt',
+            'Some_Plugin_Class_On_Created_Target::afterGetUpdatedAt',
+            'Some_Plugin_Class_On_Created_Target::aroundGetUpdatedAt',
+        ]], $warnings);
+        $this->assertSame([
+            'Could not inspect plugin UnresolvedTestPlugin for Magento\AdobeIms\Model\NewBusinessLogic: '
+                . 'class could not be loaded.',
+        ], $entry->getDiagnostics());
+    }
 }

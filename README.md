@@ -10,6 +10,8 @@ All changes can be seen here https://github.com/convenient/convenient-magento2-u
 - Fixed Symfony Console autoloading conflicts to support a wider array of Magento versions.
 - Improved Hyvä compatibility module resolution for template and JavaScript overrides.
 - Improved Hyvä theme fallback detection when store configuration is unavailable.
+- Fixed plugin detection with compiled DI, inherited declarations and chained virtual types.
+- Fixed false plugin warnings for non-interceptable methods and newly added classes that could not be loaded.
 - Fixed detection of multiline queue consumer declarations and false positives from formatting changes.
 - Fixed detection of xsi:type-only changes to database columns and constraints, and removal of the final table in `db_schema.xml`.
 - Fixed missed CSP whitelist changes in area-specific module files and themes.
