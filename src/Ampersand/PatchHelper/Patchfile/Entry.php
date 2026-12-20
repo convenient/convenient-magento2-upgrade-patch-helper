@@ -473,11 +473,17 @@ class Entry
     private function getSystemConfigParser()
     {
         if ($this->systemConfigParser === null) {
-            $this->systemConfigParser = new SystemConfigDefinitions(
+            $parser = new SystemConfigDefinitions(
                 $this->directory,
                 $this->newFilePath,
                 $this->originalFilePath
             );
+            // The parser compares both files once and caches the result for the two getters.
+            $parser->getDefinitions();
+            foreach ($parser->getDiagnostics() as $message) {
+                $this->addDiagnostic($message);
+            }
+            $this->systemConfigParser = $parser;
         }
         return $this->systemConfigParser;
     }
