@@ -2,6 +2,7 @@
 
 use Ampersand\PatchHelper\Checks\ClassPluginPhp;
 use Ampersand\PatchHelper\Helper\Magento2Instance;
+use Ampersand\PatchHelper\Patchfile\Entry\InterceptablePhpFunctions;
 use Ampersand\PatchHelper\Patchfile\Reader;
 use Ampersand\PatchHelper\Service\GetAppCodePathFromVendorPath;
 
@@ -350,8 +351,12 @@ class ClassPluginPhpTest extends \PHPUnit\Framework\TestCase
         $this->assertSame([], $warnings);
     }
 
-    /** A final class cannot be intercepted even if it implements a plugin target. */
-    public function testModifiedFinalClassCannotInheritAnInterfacePlugin(): void
+    /**
+     * @testWith ["final ", false]
+     *           ["", false]
+     *           ["", true]
+     */
+    public function testTraitHooksWhenClassBecomesFinalOrIsRemoved(string $modifier, bool $removed): void
     {
         $this->m2->method('getAreaConfig')->willReturn([
             'global' => [
@@ -362,11 +367,22 @@ class ClassPluginPhpTest extends \PHPUnit\Framework\TestCase
         ]);
         $entry = $this->createMock(\Ampersand\PatchHelper\Patchfile\Entry::class);
         $entry->method('getPath')->willReturn('vendor/magento/module-adobe-ims/Model/FinalBusinessLogic.php');
+        $entry->method('fileWasRemoved')->willReturn($removed);
+        $entry->method('getRemovedPhpTarget')->willReturnCallback(static function (string $class) use ($modifier) {
+            $source = str_ends_with($class, '\Timestamps')
+                ? '<?php trait Timestamps { public function getUpdatedAt() {} }'
+                : "<?php {$modifier}class FinalBusinessLogic implements BusinessLogicInterface { use Timestamps; }";
+            return InterceptablePhpFunctions::getDeclaredTarget($source, $class);
+        });
         $entry->method('getAffectedInterceptablePhpFunctions')->willReturn(['getupdatedat' => 'getUpdatedAt']);
         $path = (new GetAppCodePathFromVendorPath($this->m2))->getAppCodePathFromVendorPath($entry);
         $warnings = $infos = $ignored = [];
         (new ClassPluginPhp($this->m2, $entry, $path, $warnings, $infos, $ignored, []))->check();
-        $this->assertSame([], $warnings);
+        $this->assertSame($modifier === 'final ' ? [] : ['Plugin Disabled' => [
+            'Some_Plugin_Class::beforeGetUpdatedAt',
+            'Some_Plugin_Class::afterGetUpdatedAt',
+            'Some_Plugin_Class::aroundGetUpdatedAt',
+        ]], $warnings);
     }
 
     /** The second interface overrides the first plugin and the class disables another by name. */

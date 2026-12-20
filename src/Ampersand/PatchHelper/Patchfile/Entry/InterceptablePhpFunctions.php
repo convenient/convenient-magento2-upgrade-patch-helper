@@ -109,6 +109,7 @@ class InterceptablePhpFunctions
         $namespace = substr($class, 0, -strlen($name));
         $imports = ['namespace' => rtrim($namespace, '\\')];
         $parents = [];
+        $traits = [];
         $declaration = $matched = false;
         $tokens = token_get_all($source);
         $final = false;
@@ -120,7 +121,7 @@ class InterceptablePhpFunctions
             if ($matched) {
                 if ($token === '{') {
                     if ($readMethods && !$final) {
-                        $methods = self::getDeclaredMethods($tokens, $index + 1);
+                        $methods = self::getDeclaredMethods($tokens, $index + 1, $traits);
                     }
                     break;
                 }
@@ -153,19 +154,22 @@ class InterceptablePhpFunctions
                 }
             }
             $matched = $declaration && $token[0] === T_STRING && strcasecmp($token[1], $name) === 0;
-            $declaration = $token[0] === T_CLASS || $token[0] === T_INTERFACE;
+            $declaration = in_array($token[0], [T_CLASS, T_INTERFACE, T_TRAIT], true);
             if ($token[0] === T_FINAL || $token === '{' || $token === ';') {
                 $final = $token[0] === T_FINAL;
             }
         }
-        foreach ($parents as $index => $parent) {
+        $types = array_merge($parents, $traits);
+        foreach ($types as $index => $parent) {
             $alias = explode('\\', $parent, 2)[0];
             $prefix = $imports[strtolower($alias)] ?? $namespace . $alias;
-            $parents[$index] = $alias === '' ? ltrim($parent, '\\') : $prefix . substr($parent, strlen($alias));
+            $types[$index] = $alias === '' ? ltrim($parent, '\\') : $prefix . substr($parent, strlen($alias));
         }
+        // Traits supply methods before the parent class, but do not contribute DI declarations.
+        $traits = array_splice($types, count($parents));
         return [
-            'ancestors' => $parents,
-            'parents' => $final ? [] : array_slice($parents, 0, $parentCount),
+            'ancestors' => $types,
+            'parents' => $final ? [] : array_merge(array_slice($types, 0, $parentCount), $traits),
             'methods' => $methods,
         ];
     }
@@ -175,9 +179,10 @@ class InterceptablePhpFunctions
      *
      * @param array<int, array<int, int|string>|string> $tokens
      * @param int $start
+     * @param string[] $traits
      * @return array<string, bool>
      */
-    private static function getDeclaredMethods(array $tokens, int $start): array
+    private static function getDeclaredMethods(array $tokens, int $start, array &$traits): array
     {
         $methods = [];
         $depth = 1;
@@ -190,6 +195,15 @@ class InterceptablePhpFunctions
                 $depth--;
             } elseif ($depth !== 1) {
                 continue;
+            } elseif ($token[0] === T_USE) {
+                $names = '';
+                while (isset($tokens[$i + 1]) && !in_array($tokens[$i + 1], [';', '{'], true)) {
+                    $part = $tokens[++$i];
+                    if (!in_array($part[0], [T_WHITESPACE, T_COMMENT, T_DOC_COMMENT], true)) {
+                        $names .= is_array($part) ? $part[1] : $part;
+                    }
+                }
+                $traits = array_merge($traits, explode(',', $names));
             } elseif (in_array($token[0], [T_PRIVATE, T_PROTECTED, T_STATIC, T_FINAL], true)) {
                 $excluded = true;
             } elseif ($token[0] === T_FUNCTION) {

@@ -92,10 +92,14 @@ class ClassPluginPhp extends AbstractCheck
 
         // Reflection gives us the full hierarchy. If autoloading failed, use only the declared parents
         // and interfaces so unrelated failures (e.g. Magento's test framework) stay quiet.
-        if ($target) {
+        if ($target && $target->isFinal()) {
+            // Becoming final disables the original hooks. Already-final classes have no interceptable methods.
+            $original = $this->patchEntry->getRemovedPhpTarget($class);
+            $ancestors = $original['ancestors'];
+        } elseif ($target) {
             $ancestors = $this->getAncestorTypes($target);
         }
-        if (($target && $target->isFinal()) || in_array(NoninterceptableInterface::class, $ancestors, true)) {
+        if (in_array(NoninterceptableInterface::class, $ancestors, true)) {
             return;
         }
         $plugins = $this->getPluginClasses(array_merge($ancestors, [$class]), $areas);
@@ -144,7 +148,7 @@ class ClassPluginPhp extends AbstractCheck
     }
 
     /**
-     * Only follow the original parent chain for matched plugins. A child can inherit save()
+     * Only follow original parents and traits for matched plugins. A child can inherit save()
      * from Magento\Framework\Model\AbstractModel without declaring it in the deleted file.
      *
      * @param array{ancestors: string[], parents: string[], methods: array<string, bool>} $target
