@@ -1,0 +1,6 @@
+<schema xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+    <table name="example_removed" resource="default" engine="innodb">
+        <column xsi:type="int" name="id" nullable="false"/>
+        <constraint xsi:type="primary" referenceId="PRIMARY"><column name="id"/></constraint>
+    </table>
+</schema>

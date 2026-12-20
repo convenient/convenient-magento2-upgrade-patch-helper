@@ -1,0 +1,5 @@
+<config>
+    <indexer id="removed_index" view_id="removed_index" class="Example\Removed\Model\Indexer">
+        <title>Removed index</title>
+    </indexer>
+</config>

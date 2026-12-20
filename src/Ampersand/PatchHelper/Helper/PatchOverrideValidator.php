@@ -76,6 +76,7 @@ class PatchOverrideValidator
 
         $this->warnings = [
             Checks::TYPE_FILE_OVERRIDE => [],
+            Checks::TYPE_OVERRIDE_TARGET_REMOVED => [],
             Checks::TYPE_PREFERENCE => [],
             Checks::TYPE_PREFERENCE_REMOVED => [],
             Checks::TYPE_METHOD_PLUGIN => [],
@@ -85,6 +86,7 @@ class PatchOverrideValidator
             Checks::TYPE_DB_SCHEMA_TARGET_CHANGED => [],
             Checks::TYPE_GRAPHQL_QUERY_TARGET_CHANGED => [],
             Checks::TYPE_GRAPHQL_MUTATION_TARGET_CHANGED => [],
+            Checks::TYPE_GRAPHQL_TYPE_FIELD_TARGET_CHANGED => [],
             Checks::TYPE_REDUNDANT_OVERRIDE => [],
             Checks::TYPE_WEBAPI_REST_ADDED => [],
             Checks::TYPE_WEBAPI_REST_CHANGED => [],
@@ -96,6 +98,9 @@ class PatchOverrideValidator
             Checks::TYPE_GRAPHQL_MUTATION_ADDED => [],
             Checks::TYPE_GRAPHQL_MUTATION_CHANGED => [],
             Checks::TYPE_GRAPHQL_MUTATION_REMOVED => [],
+            Checks::TYPE_GRAPHQL_TYPE_FIELD_ADDED => [],
+            Checks::TYPE_GRAPHQL_TYPE_FIELD_CHANGED => [],
+            Checks::TYPE_GRAPHQL_TYPE_FIELD_REMOVED => [],
             Checks::TYPE_METHOD_PLUGIN_DISABLED => [],
             Checks::TYPE_METHOD_PLUGIN_ENABLED => [],
             Checks::TYPE_HYVA_CMS_ADDED => [],
@@ -110,6 +115,9 @@ class PatchOverrideValidator
             Checks::TYPE_QUEUE_CONSUMER_CHANGED => [],
             Checks::TYPE_QUEUE_CONSUMER_ADDED => [],
             Checks::TYPE_QUEUE_CONSUMER_REMOVED => [],
+            Checks::TYPE_INDEXER_ADDED => [],
+            Checks::TYPE_INDEXER_CHANGED => [],
+            Checks::TYPE_INDEXER_REMOVED => [],
             Checks::TYPE_SYSTEM_CONFIG_ADDED => [],
             Checks::TYPE_SYSTEM_CONFIG_REMOVED => [],
             Checks::TYPE_SYSTEM_CONFIG_CHANGED => [],
@@ -125,6 +133,9 @@ class PatchOverrideValidator
             Checks::TYPE_GRAPHQL_MUTATION_ADDED => [],
             Checks::TYPE_GRAPHQL_MUTATION_REMOVED => [],
             Checks::TYPE_GRAPHQL_MUTATION_CHANGED => [],
+            Checks::TYPE_GRAPHQL_TYPE_FIELD_ADDED => [],
+            Checks::TYPE_GRAPHQL_TYPE_FIELD_CHANGED => [],
+            Checks::TYPE_GRAPHQL_TYPE_FIELD_REMOVED => [],
             Checks::TYPE_DB_SCHEMA_ADDED => [],
             Checks::TYPE_DB_SCHEMA_REMOVED => [],
             Checks::TYPE_DB_SCHEMA_CHANGED => [],
@@ -172,6 +183,14 @@ class PatchOverrideValidator
                 $this->ignored
             ),
             new Checks\QueueConsumerXml(
+                $m2,
+                $patchEntry,
+                $this->appCodeFilepath,
+                $this->warnings,
+                $this->infos,
+                $this->ignored
+            ),
+            new Checks\IndexerXml(
                 $m2,
                 $patchEntry,
                 $this->appCodeFilepath,
@@ -305,7 +324,7 @@ class PatchOverrideValidator
 
         $file = $this->vendorFilepath;
 
-        if (str_contains($file, '/Test/')) {
+        if (str_contains($file, '/Test/') || str_contains($file, '/TestFramework/')) {
             return false;
         }
         if (str_contains($file, '/tests/')) {
@@ -335,7 +354,14 @@ class PatchOverrideValidator
                 continue;
             }
             $checkMade = true;
-            $check->check();
+            try {
+                $check->check();
+            } catch (\InvalidArgumentException $error) {
+                // Report a failed check through the same stderr and strict-mode path as partial results.
+                $this->patchEntry->addDiagnostic(
+                    PatchEntry::formatDiagnostic($this->vendorFilepath, $error->getPrevious() ?? $error)
+                );
+            }
         }
 
         if (!$checkMade) {
@@ -398,6 +424,13 @@ class PatchOverrideValidator
      */
     public function getThreeWayDiffData()
     {
+        if ($this->patchEntry->fileWasRemoved()) {
+            return []; // There is no upgraded file for a three-way comparison.
+        }
+        if (str_ends_with($this->vendorFilepath, '/etc/schema.graphqls') && $this->patchEntry->fileWasAdded()) {
+            return []; // A new schema can overlap another module without having an original to compare.
+        }
+
         $projectDir = $this->m2->getMagentoRoot();
         $threeWayDiffData = [];
         foreach ($this->getWarnings() as $warnType => $warns) {
@@ -406,6 +439,10 @@ class PatchOverrideValidator
                     continue;
                 }
                 $toCheckFileOrClass = $warn;
+                if (str_starts_with($warnType, 'GraphQL ')) {
+                    // Several fields can point to the same schema. Diff the file once.
+                    $toCheckFileOrClass = preg_replace('/ \((Query|Mutation|Type) [^)]+\)$/', '', $warn);
+                }
                 if (in_array($warnType, [Checks::TYPE_PREFERENCE, Checks::TYPE_PREFERENCE_REMOVED])) {
                     try {
                         $toCheckFileOrClass = $this->getFilenameFromPhpClass($toCheckFileOrClass);

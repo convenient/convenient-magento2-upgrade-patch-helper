@@ -24,7 +24,7 @@
 
     <table name="some_custom_table" resource="default" comment="Some Custom Table">
         <column xsi:type="int" name="some_id" identity="true" nullable="false" comment="some_id"/>
-        <column xsi:type="int" name="some_column" nullable="true" comment="some_column"/>
+        <column xsi:type="bigint" name="some_column" nullable="true" comment="some_column"/>
         <constraint xsi:type="primary" referenceId="PRIMARY">
             <column name="some_id"/>
         </constraint>

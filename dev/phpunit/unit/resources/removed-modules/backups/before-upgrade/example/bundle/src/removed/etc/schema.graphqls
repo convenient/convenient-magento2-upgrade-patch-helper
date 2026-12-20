@@ -1,0 +1,3 @@
+type Query { example: String }
+type Mutation { removeExample: Boolean }
+extend type Product { example: String }

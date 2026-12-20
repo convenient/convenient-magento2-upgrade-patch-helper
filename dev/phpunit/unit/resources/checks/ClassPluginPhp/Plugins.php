@@ -61,6 +61,21 @@ if (!class_exists('Some_Plugin_Class_On_Created_Target', false)) {
             // do stuff
         }
 
+        /** This hook targets a final method and must be ignored. */
+        public function beforeFinalMethod($subject)
+        {
+        }
+
+        /** This hook targets a static method and must be ignored. */
+        public function beforeStaticMethod($subject)
+        {
+        }
+
+        /** This hook targets a protected method and must be ignored. */
+        public function beforeProtectedMethod($subject)
+        {
+        }
+
         public function afterGetUpdatedAt($subject, $result)
         {
             return $result;

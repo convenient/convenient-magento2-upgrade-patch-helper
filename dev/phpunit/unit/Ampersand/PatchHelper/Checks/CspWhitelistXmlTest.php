@@ -4,6 +4,7 @@ use Ampersand\PatchHelper\Checks\CspWhitelistXml;
 use Ampersand\PatchHelper\Helper\Magento2Instance;
 use Ampersand\PatchHelper\Patchfile\Entry;
 use Ampersand\PatchHelper\Patchfile\Reader;
+use Ampersand\PatchHelper\Service\GetAppCodePathFromVendorPath;
 
 class CspWhitelistXmlTest extends \PHPUnit\Framework\TestCase
 {
@@ -114,13 +115,45 @@ class CspWhitelistXmlTest extends \PHPUnit\Framework\TestCase
         );
     }
 
-    public function testNonCspXmlPathCannotBeChecked()
+    public function testRegisteredThemeWhitelistsKeepTheirPaths(): void
     {
-        $entry = new Entry($this->testResourcesDir, 'vendor/magento/module-sample/etc/config.xml', 'vendor_orig/magento/module-sample/etc/config.xml');
+        $this->m2->method('getListOfPathsToModules')->willReturn([]);
+        $this->m2->method('getListOfPathsToLibrarys')->willReturn([]);
+        $this->m2->method('getListOfThemeDirectories')->willReturn(['vendor/ampersand/storefront/']);
+        $this->m2->method('getMagentoRoot')->willReturn('/shop');
+        $this->m2->method('getListOfThemeCodesToPaths')->willReturn([
+            'frontend/Ampersand/theme' => '/shop/vendor/ampersand/storefront',
+            'adminhtml/Ampersand/theme' => '/shop/vendor/ampersand/backend',
+        ]);
+        $resolver = new GetAppCodePathFromVendorPath($this->m2);
+        $resolve = function (string $package) use ($resolver) {
+            $file = "ampersand/$package/etc/csp_whitelist.xml";
+            $entry = new Entry($this->testResourcesDir, "vendor/$file", "vendor_orig/$file");
+            return $resolver->getAppCodePathFromVendorPath($entry);
+        };
+        $this->assertSame('vendor/ampersand/storefront/etc/csp_whitelist.xml', $resolve('storefront'));
+        $this->assertSame('vendor/ampersand/backend/etc/csp_whitelist.xml', $resolve('backend'));
+        $this->assertSame('', $resolve('unregistered'));
+    }
+
+    public function whitelistPaths(): array
+    {
+        return [
+            ['vendor/magento/module-sample/etc/adminhtml/csp_whitelist.xml', '/dev/null', true],
+            ['/dev/null', 'vendor_orig/magento/module-sample/etc/frontend/csp_whitelist.xml', true],
+            ['vendor/magento/module-sample/etc/config.xml', 'vendor_orig/magento/module-sample/etc/config.xml', false],
+            ['vendor/magento/module-sample/etc/frontend/other/csp_whitelist.xml', '/dev/null', false],
+        ];
+    }
+
+    /** @dataProvider whitelistPaths */
+    public function testWhitelistPaths(string $new, string $original, bool $expected): void
+    {
+        $entry = new Entry($this->testResourcesDir, $new, $original);
         $warnings = $infos = $ignored = [];
         $check = new CspWhitelistXml($this->m2, $entry, '', $warnings, $infos, $ignored);
 
-        $this->assertFalse($check->canCheck());
+        $this->assertSame($expected, $check->canCheck());
     }
 
     public function testDeclarationsWithTheSameValueIdInDifferentPoliciesAreDistinct()
@@ -176,8 +209,8 @@ class CspWhitelistXmlTest extends \PHPUnit\Framework\TestCase
             $check->check();
             $this->fail('Expected malformed CSP XML to throw an exception');
         } catch (\InvalidArgumentException $exception) {
-            $this->assertStringContainsString(
-                'etc/csp_whitelist.xml not parseable: Unable to parse XML',
+            $this->assertStringStartsWith(
+                'csp_whitelist.xml not parseable: Unable to parse XML',
                 $exception->getMessage()
             );
             $this->assertMatchesRegularExpression('/line [0-9]+, column [0-9]+:/', $exception->getMessage());

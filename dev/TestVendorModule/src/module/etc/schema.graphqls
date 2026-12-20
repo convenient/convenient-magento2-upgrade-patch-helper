@@ -16,3 +16,8 @@ type Mutation {
     upgradeHelperRemovedMutation: String
     upgradeHelperChangedMutation: String
 }
+
+extend type StoreConfig {
+    upgradeHelperExtensionChanged: String
+    upgradeHelperExtensionRemoved: String
+}

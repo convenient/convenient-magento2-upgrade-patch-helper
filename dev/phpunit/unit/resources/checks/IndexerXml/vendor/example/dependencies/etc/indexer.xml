@@ -1,0 +1,11 @@
+<config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+    <indexer id="three"/>
+    <!-- declaration and attribute order changed -->
+    <indexer class="Example\Indexer\Action" id="one">
+        <dependencies>
+            <indexer id="three"/>
+            <indexer id="two"/>
+        </dependencies>
+    </indexer>
+    <indexer id="two"><fieldset name="main"><field xsi:type="filterable" name="value"/></fieldset></indexer>
+</config>

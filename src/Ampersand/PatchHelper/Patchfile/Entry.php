@@ -7,6 +7,7 @@ use Ampersand\PatchHelper\Patchfile\Entry\ContentSecurityDefinitions;
 use Ampersand\PatchHelper\Patchfile\Entry\DatabaseTableDefinitions;
 use Ampersand\PatchHelper\Patchfile\Entry\GraphQLSchemaDefinitions;
 use Ampersand\PatchHelper\Patchfile\Entry\HyvaCmsDefinitions;
+use Ampersand\PatchHelper\Patchfile\Entry\IndexerDefinitions;
 use Ampersand\PatchHelper\Patchfile\Entry\InterceptablePhpFunctions;
 use Ampersand\PatchHelper\Patchfile\Entry\QueueConsumers;
 use Ampersand\PatchHelper\Patchfile\Entry\SystemConfigDefinitions;
@@ -36,6 +37,12 @@ class Entry
     /** @var DatabaseTableDefinitions|null */
     private $databaseTableDefinitions;
 
+    /** @var IndexerDefinitions|null */
+    private $indexerDefinitions;
+
+    /** @var QueueConsumers|null */
+    private $queueConsumers;
+
     /** @var ContentSecurityDefinitions|null */
     private $contentSecurityDefinitions;
 
@@ -53,6 +60,12 @@ class Entry
      */
     private $lines = [];
 
+    /** @var string[] */
+    private $diagnostics = [];
+
+    /** @var string[] */
+    private $notices = [];
+
     /**
      * @var null|string[]
      */
@@ -69,6 +82,49 @@ class Entry
         $this->directory = $directory;
         $this->newFilePath = $newFilepath;
         $this->originalFilePath = $originalFilepath;
+    }
+
+    /** Give boot and patch errors the same file context without repeating a path supplied by the parser. */
+    public static function formatDiagnostic(string $file, \Throwable $error): string
+    {
+        $message = $error->getMessage();
+        return str_contains($message, $file) ? $message : "$file: $message";
+    }
+
+    /** Keep the parser exception as the cause when reporting a file failure during Magento boot. */
+    public static function createDiagnosticException(string $file, \Throwable $error): \RuntimeException
+    {
+        return new \RuntimeException(self::formatDiagnostic($file, $error), 0, $error);
+    }
+
+    /**
+     * Record a check failure, such as a plugin class that could not be loaded.
+     * Analyse writes it to stderr and fails the run when --php-strict-errors is set.
+     */
+    public function addDiagnostic(string $message): void
+    {
+        $this->diagnostics[$message] = $message;
+    }
+
+    /** @return string[] */
+    public function getDiagnostics(): array
+    {
+        return array_values($this->diagnostics);
+    }
+
+    /**
+     * Record an informational message, such as a preference that may be a virtual type.
+     * Analyse shows it only in verbose mode and never fails the run for it, even with --php-strict-errors.
+     */
+    public function addNotice(string $message): void
+    {
+        $this->notices[$message] = $message;
+    }
+
+    /** @return string[] */
+    public function getNotices(): array
+    {
+        return array_values($this->notices);
     }
 
     /**
@@ -293,7 +349,7 @@ class Entry
             // We are trying to see if we have a plugin on a file which has only been created/removed
             // We can't do this analysis without the file contents of both before and after so cannot scan
             //
-            // These have specific handling within ClassPlugin.php
+            // These have specific handling within ClassPluginPhp.php
             return [];
         }
         $this->affectedPhpFunctions = (new InterceptablePhpFunctions(
@@ -303,6 +359,32 @@ class Entry
             $this->getModifiedLines($this->getHunks())
         ))->getFunctions();
         return $this->affectedPhpFunctions;
+    }
+
+    /**
+     * Read the parent and interfaces of an upgraded plugin target without loading the class.
+     *
+     * @param string $class
+     * @return string[]
+     */
+    public function getDeclaredPhpAncestors(string $class): array
+    {
+        return InterceptablePhpFunctions::getDeclaredAncestors(
+            file_get_contents($this->directory . DIRECTORY_SEPARATOR . $this->newFilePath),
+            $class
+        );
+    }
+
+    /**
+     * Read the deleted class without invoking its autoloader or executing original PHP.
+     *
+     * @return array{ancestors: string[], parents: string[], methods: array<string, bool>}
+     */
+    public function getRemovedPhpTarget(string $class, ?string $vendorFile = null): array
+    {
+        $path = $this->originalPathFor($vendorFile);
+        $source = $path && is_file($path) ? file_get_contents($path) : '';
+        return InterceptablePhpFunctions::getDeclaredTarget($source, $class);
     }
 
     /**
@@ -333,6 +415,10 @@ class Entry
 
     public function applyToTheme(string $projectDir, string $overrideFile, int $fuzzFactor): ?bool
     {
+        if ($this->fileWasRemoved()) {
+            return null; // Never apply a vendor deletion to a local override.
+        }
+
         $overrideFilePathRelative = sanitize_filepath($projectDir, $overrideFile);
 
         if (str_starts_with($overrideFilePathRelative, 'vendor/')) {
@@ -360,39 +446,28 @@ class Entry
         return $patchResult === 0;
     }
 
-    /**
-     * Get Added/Removed Queue Consumers
-     *
-     * @param string $modifiedLineType
-     * @return string[]
-     */
-    private function getAddedOrRemovedQueueConsumers(string $modifiedLineType = 'new')
+    /** @return array<int|string, array{label: string, value: mixed[]}> */
+    public function getIndexerDefinitionsFromOriginalFile()
     {
-        if (pathinfo($this->newFilePath, PATHINFO_BASENAME) !== 'queue_consumer.xml') {
-            return [];
-        }
-        return (new QueueConsumers($this->getModifiedLines($this->getHunks())))
-            ->getConsumers($modifiedLineType);
+        return $this->getIndexerDefinitions()->getDefinitions($this->originalFilePath);
     }
 
-    /**
-     * Get Added Queue Consumers
-     *
-     * @return string[]
-     */
-    public function getAddedQueueConsumers()
+    /** @return array<int|string, array{label: string, value: mixed[]}> */
+    public function getIndexerDefinitionsFromNewFile()
     {
-        return $this->getAddedOrRemovedQueueConsumers('new');
+        return $this->getIndexerDefinitions()->getDefinitions($this->newFilePath);
     }
 
-    /**
-     * Get Removed Queue Consumers
-     *
-     * @return string[]
-     */
-    public function getRemovedQueueConsumers()
+    /** @return array<int|string, array<string, string>> */
+    public function getQueueConsumerDefinitionsFromOriginalFile(): array
     {
-        return $this->getAddedOrRemovedQueueConsumers('original');
+        return $this->getQueueConsumers()->getDefinitions($this->originalFilePath);
+    }
+
+    /** @return array<int|string, array<string, string>> */
+    public function getQueueConsumerDefinitionsFromNewFile(): array
+    {
+        return $this->getQueueConsumers()->getDefinitions($this->newFilePath);
     }
 
     /**
@@ -437,11 +512,17 @@ class Entry
     private function getSystemConfigParser()
     {
         if ($this->systemConfigParser === null) {
-            $this->systemConfigParser = new SystemConfigDefinitions(
+            $parser = new SystemConfigDefinitions(
                 $this->directory,
                 $this->newFilePath,
                 $this->originalFilePath
             );
+            // The parser compares both files once and caches the result for the two getters.
+            $parser->getDefinitions();
+            foreach ($parser->getDiagnostics() as $message) {
+                $this->addDiagnostic($message);
+            }
+            $this->systemConfigParser = $parser;
         }
         return $this->systemConfigParser;
     }
@@ -494,6 +575,27 @@ class Entry
         return $this->getGraphQLSchemaDefinitions()->getDefinitions($this->newFilePath);
     }
 
+    /** @return string[]|null */
+    public function getOriginalGraphQLFieldNames(string $vendorFile)
+    {
+        $path = $this->originalPathFor($vendorFile);
+        return $path === null ? null : $this->getGraphQLSchemaDefinitions()->getFieldNamesFromFilepath($path);
+    }
+
+    /** Resolve the original file or a related vendor file under the same root named in the diff. */
+    private function originalPathFor(?string $vendorFile): ?string
+    {
+        $path = $this->originalFilePath;
+        if ($vendorFile !== null) {
+            $suffix = substr($this->newFilePath, strlen('vendor'));
+            if (!str_ends_with($path, $suffix)) {
+                return null;
+            }
+            $path = substr($path, 0, -strlen($suffix)) . substr($vendorFile, strlen('vendor'));
+        }
+        return str_starts_with($path, '/') ? $path : $this->directory . '/' . $path;
+    }
+
     /** @return array<string, mixed> */
     public function getHyvaCmsDefinitionsFromOriginalFile()
     {
@@ -535,6 +637,24 @@ class Entry
             $this->webApiRestDefinitions = new WebApiRestDefinitions($this->directory);
         }
         return $this->webApiRestDefinitions;
+    }
+
+    /** @return QueueConsumers */
+    private function getQueueConsumers()
+    {
+        if ($this->queueConsumers === null) {
+            $this->queueConsumers = new QueueConsumers($this->directory);
+        }
+        return $this->queueConsumers;
+    }
+
+    /** @return IndexerDefinitions */
+    private function getIndexerDefinitions()
+    {
+        if ($this->indexerDefinitions === null) {
+            $this->indexerDefinitions = new IndexerDefinitions($this->directory);
+        }
+        return $this->indexerDefinitions;
     }
 
     /**

@@ -3,6 +3,7 @@
 namespace Ampersand\PatchHelper\Checks;
 
 use Ampersand\PatchHelper\Checks;
+use Ampersand\PatchHelper\Patchfile\Entry\SystemConfigDefinitions;
 
 class SystemConfigXml extends AbstractCheck
 {
@@ -11,12 +12,8 @@ class SystemConfigXml extends AbstractCheck
      */
     public function canCheck()
     {
-        return str_ends_with($this->patchEntry->getPath(), '/etc/adminhtml/system.xml')
-            || str_ends_with($this->patchEntry->getOriginalPath(), '/etc/adminhtml/system.xml')
-            || (str_contains($this->patchEntry->getPath(), '/etc/adminhtml/system/')
-                && str_ends_with($this->patchEntry->getPath(), '.xml'))
-            || (str_contains($this->patchEntry->getOriginalPath(), '/etc/adminhtml/system/')
-                && str_ends_with($this->patchEntry->getOriginalPath(), '.xml'));
+        return SystemConfigDefinitions::isSystemConfigFilePath($this->patchEntry->getPath())
+            || SystemConfigDefinitions::isSystemConfigFilePath($this->patchEntry->getOriginalPath());
     }
 
     /**

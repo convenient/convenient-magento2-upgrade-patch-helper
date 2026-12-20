@@ -1,0 +1,16 @@
+<?xml version="1.0"?>
+<schema xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="urn:magento:framework:Setup/Declaration/Schema/etc/schema.xsd">
+    <table name="column_type">
+        <column xsi:type="bigint" name="id"/>
+    </table>
+    <table name="constraint_type">
+        <column xsi:type="int" name="id" nullable="false"/>
+        <constraint xsi:type="unique" referenceId="PRIMARY">
+            <column name="id"/>
+        </constraint>
+    </table>
+    <table name="column_padding">
+        <column xsi:type="int" name="id" padding="11"/>
+    </table>
+</schema>

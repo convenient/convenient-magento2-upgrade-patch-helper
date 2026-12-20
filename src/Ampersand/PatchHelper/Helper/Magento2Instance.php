@@ -2,6 +2,7 @@
 
 namespace Ampersand\PatchHelper\Helper;
 
+use Ampersand\PatchHelper\Helper\Magento2Instance\CompiledPluginMetadata;
 use Ampersand\PatchHelper\Helper\Magento2Instance\DatabaseSchemaDefinitions;
 use Ampersand\PatchHelper\Helper\Magento2Instance\GraphQlSchemaDefinitions;
 use Ampersand\PatchHelper\Helper\Magento2Instance\HyvaCmsDefinitions;
@@ -9,8 +10,10 @@ use Ampersand\PatchHelper\Helper\Magento2Instance\WebApiRestDefinitions;
 use Ampersand\PatchHelper\Service\ConsoleCommandCompatibility;
 use Magento\Framework\App\Area;
 use Magento\Framework\App\Config\ScopeConfigInterface;
+use Magento\Framework\App\ObjectManager\ConfigLoader\Compiled;
 use Magento\Framework\Component\ComponentRegistrar;
 use Magento\Framework\Filesystem\DirectoryList;
+use Magento\Framework\Interception\PluginListGenerator;
 use Magento\Framework\ObjectManager\ConfigInterface;
 use Magento\Framework\View\Design\Fallback\RulePool;
 use Magento\Framework\View\Design\FileResolution\Fallback\Resolver\Minification;
@@ -143,6 +146,10 @@ class Magento2Instance
             if (!isset($this->areaConfig[$areaCode])) {
                 $this->areaConfig[$areaCode] = $configLoader->load($areaCode);
             }
+        }
+        if ($configLoader instanceof Compiled) {
+            // Compiled area config already contains preferences. Magento stores plugin declarations separately.
+            $this->loadCompiledPluginDeclarations();
         }
 
         // All xml files
@@ -428,6 +435,42 @@ class Magento2Instance
     }
 
     /**
+     * Restore the plugin declarations absent from compiled DI. If one area cannot be read,
+     * report incomplete coverage through getBootErrors() and continue with the remaining areas.
+     *
+     * @return void
+     */
+    private function loadCompiledPluginDeclarations(): void
+    {
+        try {
+            if (!class_exists(PluginListGenerator::class)) {
+                throw new \RuntimeException('the installed Magento version has no plugin metadata loader');
+            }
+            $generator = $this->objectManager->get(PluginListGenerator::class);
+        } catch (\Throwable $error) {
+            $this->bootErrors[] = new \RuntimeException(
+                'Compiled plugin coverage is incomplete: ' . $error->getMessage(),
+                0,
+                $error
+            );
+            return;
+        }
+        foreach (array_keys($this->areaConfig) as $area) {
+            try {
+                foreach (CompiledPluginMetadata::loadArea($area, [$generator, 'load']) as $class => $plugins) {
+                    $this->areaConfig[$area][$class]['plugins'] = $plugins;
+                }
+            } catch (\Throwable $error) {
+                $this->bootErrors[] = new \RuntimeException(
+                    "Compiled plugin coverage is incomplete for $area: " . $error->getMessage(),
+                    0,
+                    $error
+                );
+            }
+        }
+    }
+
+    /**
      * @return array<string, string>
      */
     public function getDbSchemaPrimaryDefinition()
@@ -501,7 +544,7 @@ class Magento2Instance
     }
 
     /**
-     * Prepare a map of GraphQL root-field identities to every schema.graphqls that contributes to them.
+     * Prepare a map of GraphQL field identities to every schema.graphqls that contributes to them.
      *
      * @return void
      */

@@ -6,10 +6,17 @@ All changes can be seen here https://github.com/convenient/convenient-magento2-u
 
 ## Fork Notice - Bugfixes
 
+- Fixed detection of customisations affected by removed modules, including preferences, inherited plugins and Hyvä CMS includes.
 - Fixed Symfony Console autoloading conflicts to support a wider array of Magento versions.
 - Added a workaround for Magento bootstrap failures when legacy commands lack the `int` return type required by Symfony Console 7 on `execute()`. Project files remain unchanged.
 - Improved Hyvä compatibility module resolution for template and JavaScript overrides.
 - Improved Hyvä theme fallback detection when store configuration is unavailable.
+- Fixed plugin detection with compiled DI, inherited declarations and chained virtual types.
+- Fixed false plugin warnings for non-interceptable methods and newly added classes that could not be loaded.
+- Fixed detection of multiline queue consumer declarations and false positives from formatting changes.
+- Fixed detection of xsi:type-only changes to database columns and constraints, and removal of the final table in `db_schema.xml`.
+- Fixed missed CSP whitelist changes in area-specific module files and themes.
+- Fixed override detection for nested `web` and `templates` directories in JavaScript and PHTML paths.
 
 ## Fork Notice - New Checks
 
@@ -17,15 +24,19 @@ See [Checks available](docs/CHECKS_AVAILABLE.md) for detailed reporting behaviou
 
 | Level | Check name | Description |
 | --- | --- | --- |
+| WARN | Override target removed | Theme overrides left behind when an upgrade removes a PHTML template, JavaScript file or its entire module. |
 | INFO | System Configuration | Added, removed and changed fields. |
+| INFO | Indexer | Added, removed and changed indexers in `etc/indexer.xml`. |
 | INFO | Content Security Policy | Added, removed and changed whitelist entries. |
 | INFO / WARN | REST WebAPI | Added, removed and changed routes, with warnings for overlapping customisations. |
-| INFO / WARN | GraphQL | Added, removed and changed queries and mutations, with warnings for overlapping customisations. |
+| INFO / WARN | GraphQL | Added, removed and changed queries, mutations and fields in `extend type` declarations, with warnings for overlapping customisations. |
 | WARN | Hyvä CMS Components | Added, removed and changed components with overlapping declarations. |
 | WARN | Hyvä CMS JSON Includes | Added, removed and changed include fields that overlap with custom component definitions, plus references to removed fragments. |
 
 ## Fork Notice - Improvements
 
+- Reduced memory usage by reading `vendor.patch` one file at a time.
+- Report file parsing failures on stderr and continue checking other files unless `--php-strict-errors` is set.
 - Added agent guidance and skills for implementing and maintaining upgrade checks.
 - Added scanning of custom Magento area codes for preferences and plugins.
 - Refactored check-specific parsing into dedicated classes.
@@ -49,6 +60,7 @@ This tool covers all major Magento customisations and extension points
 - PHP preferences and plugins
 - Template, layout, and JS overrides
 - Queue consumers
+- Indexer declarations
 - Hyvä CMS components
 - Database schema and data patches
 

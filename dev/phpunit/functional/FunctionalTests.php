@@ -326,26 +326,11 @@ class FunctionalTests extends \PHPUnit\Framework\TestCase
      */
     public function testConsumersChangedDiff()
     {
-        copy(
-            BASE_DIR . '/dev/instances/magentom24nodb/vendor.patch',
-            BASE_DIR . '/dev/instances/magentom24nodb/vendor.patch.bak'
+        $command = $this->generateAnalyseCommand(
+            '/dev/instances/magentom24nodb',
+            '--show-info --sort-by-type --pad-table-columns 100 --filter vendor/magento/module-sales-rule/etc/queue_consumer.xml'
         );
-        copy(
-            BASE_DIR . '/dev/phpunit/functional/resources/changed-consumers.diff',
-            BASE_DIR . '/dev/instances/magentom24nodb/vendor.patch'
-        );
-        $this->assertFileEquals(
-            BASE_DIR . '/dev/phpunit/functional/resources/changed-consumers.diff',
-            BASE_DIR . '/dev/instances/magentom24nodb/vendor.patch',
-            "vendor.patch did not update for this test"
-        );
-
-        exec($this->generateAnalyseCommand('/dev/instances/magentom24nodb', '--show-info --sort-by-type --pad-table-columns 100'), $output, $return);
-
-        copy(
-            BASE_DIR . '/dev/instances/magentom24nodb/vendor.patch.bak',
-            BASE_DIR . '/dev/instances/magentom24nodb/vendor.patch'
-        );
+        exec($command, $output, $return);
         $this->assertEquals(0, $return, "The return code of the command was not zero");
 
         $lastLine = array_pop($output);
@@ -367,8 +352,8 @@ class FunctionalTests extends \PHPUnit\Framework\TestCase
     private function assertReportOutput($expectedOutputFilepath, $output)
     {
         $expectedOutput = $this->normaliseReportOutput($this->fileGetContents($expectedOutputFilepath));
-        $output = $this->normaliseReportOutput($output);
-        if ($expectedOutput === $output) {
+        $actualOutput = $this->normaliseReportOutput($output);
+        if ($expectedOutput === $actualOutput) {
             return;
         }
 
@@ -380,7 +365,7 @@ class FunctionalTests extends \PHPUnit\Framework\TestCase
         file_put_contents($actualOutputPath, $output);
 
         $diff = (new \SebastianBergmann\Diff\Differ("--- Expected report output\n+++ Actual report output\n"))
-            ->diff($expectedOutput, $output);
+            ->diff($expectedOutput, $actualOutput);
 
         $this->fail(
             "Report output did not match. Actual output saved to $actualOutputPath" . PHP_EOL . PHP_EOL . $diff
@@ -389,9 +374,17 @@ class FunctionalTests extends \PHPUnit\Framework\TestCase
 
     private function normaliseReportOutput($output)
     {
-        return trim(implode(PHP_EOL, array_filter(explode(PHP_EOL, $output), function ($line) {
+        $lines = array_filter(explode(PHP_EOL, $output), function ($line) {
             return strpos($line, 'For docs on each check see') !== 0;
-        })));
+        });
+        foreach ($lines as $key => $line) {
+            if (str_starts_with($line, '|')) {
+                $lines[$key] = preg_replace('/ +\|/', ' |', $line);
+            } elseif (preg_match('/^\+(?:-+\+)+$/', $line)) {
+                $lines[$key] = preg_replace('/-+/', '-', $line);
+            }
+        }
+        return trim(implode(PHP_EOL, $lines));
     }
 
     /**

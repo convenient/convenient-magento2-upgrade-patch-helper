@@ -7,6 +7,30 @@ use GraphQL\Language\Parser;
 
 class GraphQLSchema extends AbstractCheck
 {
+    private const TYPES = [
+        'Query' => [
+            'added' => Checks::TYPE_GRAPHQL_QUERY_ADDED,
+            'removed' => Checks::TYPE_GRAPHQL_QUERY_REMOVED,
+            'changed' => Checks::TYPE_GRAPHQL_QUERY_CHANGED,
+            'target' => Checks::TYPE_GRAPHQL_QUERY_TARGET_CHANGED
+        ],
+        'Mutation' => [
+            'added' => Checks::TYPE_GRAPHQL_MUTATION_ADDED,
+            'removed' => Checks::TYPE_GRAPHQL_MUTATION_REMOVED,
+            'changed' => Checks::TYPE_GRAPHQL_MUTATION_CHANGED,
+            'target' => Checks::TYPE_GRAPHQL_MUTATION_TARGET_CHANGED
+        ],
+        'Type' => [
+            'added' => Checks::TYPE_GRAPHQL_TYPE_FIELD_ADDED,
+            'removed' => Checks::TYPE_GRAPHQL_TYPE_FIELD_REMOVED,
+            'changed' => Checks::TYPE_GRAPHQL_TYPE_FIELD_CHANGED,
+            'target' => Checks::TYPE_GRAPHQL_TYPE_FIELD_TARGET_CHANGED
+        ],
+    ];
+
+    /** @var array<string, string[]|null> */
+    private $originalFields = [];
+
     /**
      * @return bool
      */
@@ -34,13 +58,13 @@ class GraphQLSchema extends AbstractCheck
 
             foreach ($originalDefinitions as $identity => $definition) {
                 $label = $definition['label'];
-                $rootType = str_starts_with($label, 'Query ') ? 'Query' : 'Mutation';
+                $kind = explode(' ', $label, 2)[0];
                 if (!isset($newDefinitions[$identity])) {
-                    $this->infos[$this->getInfoType($rootType, 'removed')][$label] = $label;
+                    $this->infos[self::TYPES[$kind]['removed']][$label] = $label;
                     continue;
                 }
                 if ($newDefinitions[$identity]['value'] !== $definition['value']) {
-                    $this->infos[$this->getInfoType($rootType, 'changed')][$label] = $label;
+                    $this->infos[self::TYPES[$kind]['changed']][$label] = $label;
                 }
             }
 
@@ -49,38 +73,33 @@ class GraphQLSchema extends AbstractCheck
                     continue;
                 }
                 $label = $definition['label'];
-                $rootType = str_starts_with($label, 'Query ') ? 'Query' : 'Mutation';
-                $this->infos[$this->getInfoType($rootType, 'added')][$label] = $label;
+                $kind = explode(' ', $label, 2)[0];
+                $this->infos[self::TYPES[$kind]['added']][$label] = $label;
             }
 
             $rootFieldDefinitions = $this->m2->getGraphQlRootFieldDefinitions();
+            $isMagento = str_starts_with($vendorFile, 'vendor/magento/');
             foreach (Checks::$graphQlTypes as $graphQlType) {
                 if (empty($this->infos[$graphQlType])) {
                     continue;
                 }
                 foreach ($this->infos[$graphQlType] as $identity) {
                     $contributingFiles = $rootFieldDefinitions[$identity] ?? [];
-                    $otherFiles = array_values(array_filter($contributingFiles, function ($file) use ($vendorFile) {
-                        return $file !== $vendorFile;
-                    }));
-
-                    if (!str_starts_with($vendorFile, 'vendor/magento/') && !empty($otherFiles)) {
-                        foreach ($otherFiles as $otherFile) {
+                    $removed = !isset($newDefinitions[$identity]) && !in_array($vendorFile, $contributingFiles, true);
+                    foreach (array_diff($contributingFiles, [$vendorFile]) as $otherFile) {
+                        if (!$isMagento) {
                             $this->warnings[$graphQlType][] = "$otherFile ($identity)";
+                            unset($this->infos[$graphQlType][$identity]);
+                            continue;
                         }
-                        unset($this->infos[$graphQlType][$identity]);
-                        continue;
-                    }
-
-                    if (!str_starts_with($vendorFile, 'vendor/magento/')) {
-                        continue;
-                    }
-                    foreach ($otherFiles as $otherFile) {
                         if (str_starts_with($otherFile, 'vendor/magento/')) {
                             continue;
                         }
-                        $rootType = str_starts_with($identity, 'Query ') ? 'Query' : 'Mutation';
-                        $this->warnings[$this->getTargetWarningType($rootType)][] = "$otherFile ($identity)";
+                        if ($removed && $this->isNewContributor($otherFile, $identity)) {
+                            continue;
+                        }
+                        $kind = explode(' ', $identity, 2)[0];
+                        $this->warnings[self::TYPES[$kind]['target']][] = "$otherFile ($identity)";
                     }
                 }
             }
@@ -89,43 +108,27 @@ class GraphQLSchema extends AbstractCheck
                     unset($this->infos[$graphQlType]);
                 }
             }
-            unset($graphQlType, $identity, $contributingFiles, $otherFiles, $otherFile);
-        } catch (\Throwable $throwable) {
-            throw new \InvalidArgumentException('etc/schema.graphqls not parseable: ' . $throwable->getMessage());
+        } catch (\Throwable $e) {
+            throw new \InvalidArgumentException('etc/schema.graphqls not parseable: ' . $e->getMessage(), 0, $e);
         }
     }
 
-    /**
-     * @param string $rootType
-     * @param string $change
-     * @return string
-     */
-    private function getInfoType(string $rootType, string $change): string
+    // A replacement package (e.g. PayPal taking over createBraintreeClientToken) did not overlap Magento.
+    private function isNewContributor(string $file, string $identity): bool
     {
-        $types = [
-            'Query' => [
-                'added' => Checks::TYPE_GRAPHQL_QUERY_ADDED,
-                'removed' => Checks::TYPE_GRAPHQL_QUERY_REMOVED,
-                'changed' => Checks::TYPE_GRAPHQL_QUERY_CHANGED
-            ],
-            'Mutation' => [
-                'added' => Checks::TYPE_GRAPHQL_MUTATION_ADDED,
-                'removed' => Checks::TYPE_GRAPHQL_MUTATION_REMOVED,
-                'changed' => Checks::TYPE_GRAPHQL_MUTATION_CHANGED
-            ]
-        ];
-
-        return $types[$rootType][$change];
-    }
-
-    /**
-     * @param string $rootType
-     * @return string
-     */
-    private function getTargetWarningType(string $rootType): string
-    {
-        return $rootType === 'Query'
-            ? Checks::TYPE_GRAPHQL_QUERY_TARGET_CHANGED
-            : Checks::TYPE_GRAPHQL_MUTATION_TARGET_CHANGED;
+        if (!str_starts_with($file, 'vendor/')) {
+            return false;
+        }
+        if (!array_key_exists($file, $this->originalFields)) {
+            try {
+                $this->originalFields[$file] = $this->patchEntry->getOriginalGraphQLFieldNames($file);
+            } catch (\RuntimeException $error) {
+                // Keep the warning if the original schema cannot rule out an existing overlap.
+                $this->patchEntry->addDiagnostic($error->getMessage());
+                $this->originalFields[$file] = null;
+            }
+        }
+        $fields = $this->originalFields[$file];
+        return $fields !== null && !in_array($identity, $fields, true);
     }
 }

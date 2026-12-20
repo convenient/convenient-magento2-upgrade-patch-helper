@@ -7,6 +7,7 @@
 - [WARN - Plugin Enabled](#warn---plugin-enabled)
 - [WARN - Plugin Disabled](#warn---plugin-disabled)
 - [WARN - Override (phtml/js/html)](#warn---override-phtmljshtml)
+- [WARN - Override target removed](#warn---override-target-removed)
 - [WARN - Redundant Override](#warn---redundant-override)
 - [WARN - DB schema added](#warn---db-schema-added)
 - [WARN - DB schema removed](#warn---db-schema-removed)
@@ -24,6 +25,10 @@
 - [WARN - GraphQL Mutation removed](#warn---graphql-mutation-removed)
 - [WARN - GraphQL Mutation changed](#warn---graphql-mutation-changed)
 - [WARN - GraphQL Mutation target changed](#warn---graphql-mutation-target-changed)
+- [WARN - GraphQL Type Field added](#warn---graphql-type-field-added)
+- [WARN - GraphQL Type Field removed](#warn---graphql-type-field-removed)
+- [WARN - GraphQL Type Field changed](#warn---graphql-type-field-changed)
+- [WARN - GraphQL Type Field target changed](#warn---graphql-type-field-target-changed)
 - [WARN - Hyva CMS added](#warn---hyva-cms-added)
 - [WARN - Hyva CMS removed](#warn---hyva-cms-removed)
 - [WARN - Hyva CMS changed](#warn---hyva-cms-changed)
@@ -39,6 +44,9 @@
 - [INFO - CSP added](#info---csp-added)
 - [INFO - CSP removed](#info---csp-removed)
 - [INFO - CSP changed](#info---csp-changed)
+- [INFO - Indexer added](#info---indexer-added)
+- [INFO - Indexer removed](#info---indexer-removed)
+- [INFO - Indexer changed](#info---indexer-changed)
 - [INFO - REST WebAPI added](#info---rest-webapi-added)
 - [INFO - REST WebAPI removed](#info---rest-webapi-removed)
 - [INFO - REST WebAPI changed](#info---rest-webapi-changed)
@@ -48,6 +56,9 @@
 - [INFO - GraphQL Mutation added](#info---graphql-mutation-added)
 - [INFO - GraphQL Mutation removed](#info---graphql-mutation-removed)
 - [INFO - GraphQL Mutation changed](#info---graphql-mutation-changed)
+- [INFO - GraphQL Type Field added](#info---graphql-type-field-added)
+- [INFO - GraphQL Type Field removed](#info---graphql-type-field-removed)
+- [INFO - GraphQL Type Field changed](#info---graphql-type-field-changed)
 - [INFO - DB schema added](#info---db-schema-added)
 - [INFO - DB schema removed](#info---db-schema-removed)
 - [INFO - DB schema changed](#info---db-schema-changed)
@@ -170,6 +181,22 @@ You have an override `app/design/frontend/Ampersand/theme/Magento_Checkout/templ
 If the upgrade changes `vendor/magento/module-checkout/view/frontend/templates/cart/form.phtml` you will get this warning.  
 
 Check the changes in the core file with your override/extension, it may be that some changes need to be ported across. 
+
+## WARN - Override target removed
+
+A theme still overrides a PHTML template or JavaScript file that the upgrade removed, either individually or along with its module.
+
+Example
+
+```
++-------+-------------------------+----------------------------------------------------------------------------------------------------+------------------------------------------------------------------------------+
+| Level | Type                    | File                                                                                               | To Check                                                                     |
++-------+-------------------------+----------------------------------------------------------------------------------------------------+------------------------------------------------------------------------------+
+| WARN  | Override target removed | vendor/ampersand/upgrade-patch-helper-test-module/src/removed/view/frontend/templates/orphan.phtml | app/design/frontend/Ampersand/theme/Ampersand_Removed/templates/orphan.phtml |
++-------+-------------------------+----------------------------------------------------------------------------------------------------+------------------------------------------------------------------------------+
+```
+
+Check whether the customisation should move to a replacement file or can be removed.
 
 ## WARN - Redundant override
 
@@ -697,6 +724,95 @@ type Mutation {
 
 During the upgrade `vendor/magento/module-customer-graph-ql/etc/schema.graphqls` changed `Mutation generateCustomerToken`. Review the Magento change alongside the third-party field definition to verify that it is still compatible or necessary. 
 
+## WARN - GraphQL Type Field added
+
+A third-party module adds a field in an `extend type` declaration that another schema already defines on the same type. Check which resolver and return type your clients expect.
+
+Example
+
+```
++-------+--------------------------+------------------------------------------------+----------------------------------------------------------------------------+
+| Level | Type                     | File                                           | To Check                                                                   |
++-------+--------------------------+------------------------------------------------+----------------------------------------------------------------------------+
+| WARN  | GraphQL Type Field added | vendor/acme/module-loyalty/etc/schema.graphqls | app/code/Acme/Custom/etc/schema.graphqls (Type StoreConfig.loyaltyEnabled) |
++-------+--------------------------+------------------------------------------------+----------------------------------------------------------------------------+
+```
+
+```diff
+--- vendor_orig/acme/module-loyalty/etc/schema.graphqls
++++ vendor/acme/module-loyalty/etc/schema.graphqls
+ extend type StoreConfig {
++    loyaltyEnabled: Boolean
+ }
+```
+
+## WARN - GraphQL Type Field removed
+
+A third-party module removes a field from an `extend type` declaration while another schema still defines it. Check whether the remaining declaration depends on the removed resolver.
+
+Example
+
+```
++-------+----------------------------+------------------------------------------------+----------------------------------------------------------------------------+
+| Level | Type                       | File                                           | To Check                                                                   |
++-------+----------------------------+------------------------------------------------+----------------------------------------------------------------------------+
+| WARN  | GraphQL Type Field removed | vendor/acme/module-loyalty/etc/schema.graphqls | app/code/Acme/Custom/etc/schema.graphqls (Type StoreConfig.loyaltyEnabled) |
++-------+----------------------------+------------------------------------------------+----------------------------------------------------------------------------+
+```
+
+```diff
+--- vendor_orig/acme/module-loyalty/etc/schema.graphqls
++++ vendor/acme/module-loyalty/etc/schema.graphqls
+ extend type StoreConfig {
+-    loyaltyEnabled: Boolean
+ }
+```
+
+## WARN - GraphQL Type Field changed
+
+A third-party module changes an `extend type` field that another schema also defines. Compare the arguments, return type, nullability and directives in both files.
+
+Example
+
+```
++-------+----------------------------+------------------------------------------------+----------------------------------------------------------------------------+
+| Level | Type                       | File                                           | To Check                                                                   |
++-------+----------------------------+------------------------------------------------+----------------------------------------------------------------------------+
+| WARN  | GraphQL Type Field changed | vendor/acme/module-loyalty/etc/schema.graphqls | app/code/Acme/Custom/etc/schema.graphqls (Type StoreConfig.loyaltyEnabled) |
++-------+----------------------------+------------------------------------------------+----------------------------------------------------------------------------+
+```
+
+```diff
+--- vendor_orig/acme/module-loyalty/etc/schema.graphqls
++++ vendor/acme/module-loyalty/etc/schema.graphqls
+ extend type StoreConfig {
+-    loyaltyEnabled: Boolean
++    loyaltyEnabled: Boolean!
+ }
+```
+
+## WARN - GraphQL Type Field target changed
+
+Magento adds, removes or changes an `extend type` field that a non-Magento schema also defines. The Magento change stays in INFO. Review each matching customisation for compatibility.
+
+Example
+
+```
++-------+-----------------------------------+------------------------------------------------------------------------------------+------------------------------------------------------------------------------------------+
+| Level | Type                              | File                                                                               | To Check                                                                                 |
++-------+-----------------------------------+------------------------------------------------------------------------------------+------------------------------------------------------------------------------------------+
+| WARN  | GraphQL Type Field target changed | vendor/magento/module-inventory-in-store-pickup-quote-graph-ql/etc/schema.graphqls | app/code/Acme/Custom/etc/schema.graphqls (Type ShippingCartAddress.pickup_location_code) |
++-------+-----------------------------------+------------------------------------------------------------------------------------+------------------------------------------------------------------------------------------+
+```
+
+```diff
+--- vendor_orig/magento/module-inventory-in-store-pickup-quote-graph-ql/etc/schema.graphqls
++++ vendor/magento/module-inventory-in-store-pickup-quote-graph-ql/etc/schema.graphqls
+ extend type ShippingCartAddress {
++    pickup_location_code: String
+ }
+```
+
 ## INFO - Queue consumer added	    
 A queue consumer has been added. 
 
@@ -783,7 +899,7 @@ The check ignores `label`, `comment`, `sortOrder`, and `translate` changes. A ch
 
 ## INFO - CSP added
 
-An `etc/csp_whitelist.xml` declaration has been added.
+A `csp_whitelist.xml` declaration has been added in a module, a specific area or a theme.
 
 Example:
 
@@ -799,7 +915,7 @@ Review CSP customisations and integrations that may need the newly allowed sourc
 
 ## INFO - CSP removed
 
-An `etc/csp_whitelist.xml` declaration has been removed.
+A `csp_whitelist.xml` declaration has been removed from a module, a specific area or a theme.
 
 Example:
 
@@ -815,7 +931,7 @@ Review CSP customisations and integrations that may still depend on the removed 
 
 ## INFO - CSP changed
 
-An `etc/csp_whitelist.xml` declaration has changed.
+A `csp_whitelist.xml` declaration has changed in a module, a specific area or a theme.
 
 Example:
 
@@ -828,6 +944,48 @@ Example:
 ```
 
 Review the upgrade patch for the previous and replacement definitions, then check CSP customisations and integrations for compatibility.
+
+## INFO - Indexer added
+
+A declaration in `etc/indexer.xml` introduces an indexer ID.
+
+Example
+
+```
++-------+---------------+------------------------------------------------------------------------------+------------------------------+
+| Level | Type          | File                                                                         | To Check                     |
++-------+---------------+------------------------------------------------------------------------------+------------------------------+
+| INFO  | Indexer added | vendor/ampersand/upgrade-patch-helper-test-module/src/module/etc/indexer.xml | upgrade_helper_indexer_added |
++-------+---------------+------------------------------------------------------------------------------+------------------------------+
+```
+
+## INFO - Indexer removed
+
+An indexer ID was removed from `etc/indexer.xml`.
+
+Example
+
+```
++-------+-----------------+------------------------------------------------------------------------------+--------------------------------+
+| Level | Type            | File                                                                         | To Check                       |
++-------+-----------------+------------------------------------------------------------------------------+--------------------------------+
+| INFO  | Indexer removed | vendor/ampersand/upgrade-patch-helper-test-module/src/module/etc/indexer.xml | upgrade_helper_indexer_removed |
++-------+-----------------+------------------------------------------------------------------------------+--------------------------------+
+```
+
+## INFO - Indexer changed
+
+An indexer keeps its ID and its declaration changes in `etc/indexer.xml`.
+
+Example
+
+```
++-------+-----------------+------------------------------------------------------------------------------+--------------------------------+
+| Level | Type            | File                                                                         | To Check                       |
++-------+-----------------+------------------------------------------------------------------------------+--------------------------------+
+| INFO  | Indexer changed | vendor/ampersand/upgrade-patch-helper-test-module/src/module/etc/indexer.xml | upgrade_helper_indexer_changed |
++-------+-----------------+------------------------------------------------------------------------------+--------------------------------+
+```
 
 ## INFO - REST WebAPI added
 
@@ -972,6 +1130,48 @@ Example:
 ```
 
 This identifies a change to its arguments, return type, nullability, directives, or a type declaration reachable from the field in the same changed schema file. 
+
+## INFO - GraphQL Type Field added
+
+A field has been added to an `extend type` declaration in `etc/schema.graphqls`.
+
+Example
+
+```
++-------+--------------------------+----------------------------------------------------------------------------------+----------------------------------------------+
+| Level | Type                     | File                                                                             | To Check                                     |
++-------+--------------------------+----------------------------------------------------------------------------------+----------------------------------------------+
+| INFO  | GraphQL Type Field added | vendor/ampersand/upgrade-patch-helper-test-module/src/module/etc/schema.graphqls | Type StoreConfig.upgradeHelperExtensionAdded |
++-------+--------------------------+----------------------------------------------------------------------------------+----------------------------------------------+
+```
+
+## INFO - GraphQL Type Field removed
+
+A field has been removed from an `extend type` declaration in `etc/schema.graphqls`.
+
+Example
+
+```
++-------+----------------------------+----------------------------------------------------------------------------------+------------------------------------------------+
+| Level | Type                       | File                                                                             | To Check                                       |
++-------+----------------------------+----------------------------------------------------------------------------------+------------------------------------------------+
+| INFO  | GraphQL Type Field removed | vendor/ampersand/upgrade-patch-helper-test-module/src/module/etc/schema.graphqls | Type StoreConfig.upgradeHelperExtensionRemoved |
++-------+----------------------------+----------------------------------------------------------------------------------+------------------------------------------------+
+```
+
+## INFO - GraphQL Type Field changed
+
+A field in an `extend type` declaration keeps its name but its contract has changed.
+
+Example
+
+```
++-------+----------------------------+----------------------------------------------------------------------------------+------------------------------------------------+
+| Level | Type                       | File                                                                             | To Check                                       |
++-------+----------------------------+----------------------------------------------------------------------------------+------------------------------------------------+
+| INFO  | GraphQL Type Field changed | vendor/ampersand/upgrade-patch-helper-test-module/src/module/etc/schema.graphqls | Type StoreConfig.upgradeHelperExtensionChanged |
++-------+----------------------------+----------------------------------------------------------------------------------+------------------------------------------------+
+```
 
 ## INFO - DB schema added	    
 A `db_schema.xml` affecting the highlighted table has been added.  

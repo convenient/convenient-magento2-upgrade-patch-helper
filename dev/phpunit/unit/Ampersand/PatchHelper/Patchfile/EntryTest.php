@@ -1,7 +1,69 @@
 <?php
 
+use Ampersand\PatchHelper\Patchfile\Entry\InterceptablePhpFunctions;
+
 class EntryTest extends \PHPUnit\Framework\TestCase
 {
+    /** Both new and changed targets use the same exclusions for lifecycle methods. */
+    public function testLifecycleMethodsCannotBeIntercepted(): void
+    {
+        foreach (['__construct', '__destruct', '__sleep', '__wakeup', '__clone', '_resetState'] as $method) {
+            $this->assertFalse(InterceptablePhpFunctions::isInterceptableName($method), $method);
+        }
+    }
+
+    /** Comments and neighbouring class declarations must not cause an unrelated class to load. */
+    public function testOnlyMatchingPhpDeclarationsCanInheritPlugins(): void
+    {
+        $source = <<<'PHP'
+<?php
+// class Helper extends Base {}
+interface Contract extends ParentContract {}
+class Example /* comment */ implements Contract {}
+class Other {}
+PHP;
+        $this->assertSame(['Contract'], InterceptablePhpFunctions::getDeclaredAncestors($source, 'Example'));
+        $this->assertSame(['ParentContract'], InterceptablePhpFunctions::getDeclaredAncestors($source, 'Contract'));
+        $this->assertSame([], InterceptablePhpFunctions::getDeclaredAncestors($source, 'Helper'));
+        $this->assertSame([], InterceptablePhpFunctions::getDeclaredAncestors($source, 'Other'));
+    }
+
+    /** Only methods declared on the deleted target can be verified without executing its dependencies. */
+    public function testRemovedTargetDoesNotBorrowMethodsFromOtherClasses(): void
+    {
+        $source = <<<'PHP'
+<?php
+class ParentClass { public function inherited() {} }
+class Target extends ParentClass implements Contract {
+    private function hidden() {}
+    public function __construct() {}
+    public function execute() { function nested() {} }
+}
+final class FinalTarget extends ParentClass { public function execute() {} }
+PHP;
+        $this->assertSame([
+            'ancestors' => ['ParentClass', 'Contract'],
+            'parents' => ['ParentClass'],
+            'methods' => ['hidden' => false, '__construct' => false, 'execute' => true],
+        ], InterceptablePhpFunctions::getDeclaredTarget($source, 'Target'));
+        $this->assertSame([], InterceptablePhpFunctions::getDeclaredTarget($source, 'FinalTarget')['methods']);
+    }
+
+    /** A missing parent must not hide plugins declared on imported interfaces. */
+    public function testDeclaredAncestorsUseQualifiedNames(): void
+    {
+        $source = <<<'PHP'
+<?php
+namespace Vendor\Model;
+use Vendor\Base as ParentClass;
+use Vendor\Api\{First, Second as Alias};
+class Example extends ParentClass implements First, Alias, Local, \Other\Contract {}
+PHP;
+        $this->assertSame([
+            'Vendor\Base', 'Vendor\Api\First', 'Vendor\Api\Second', 'Vendor\Model\Local', 'Other\Contract',
+        ], InterceptablePhpFunctions::getDeclaredAncestors($source, 'Vendor\Model\Example'));
+    }
+
     /**
      *
      */
