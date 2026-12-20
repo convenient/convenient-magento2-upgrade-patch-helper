@@ -98,11 +98,18 @@ class AnalyseCommand extends Command
         }
 
         $magento2 = new Helper\Magento2Instance($projectDir);
+        // A malformed file can fail both during Magento boot and when reading its patch entry.
+        $reported = [];
         foreach ($magento2->getBootErrors() as $bootError) {
+            $message = $bootError->getMessage();
+            if (isset($reported[$message])) {
+                continue;
+            }
+            $reported[$message] = true;
             $errOutput->writeln(
                 sprintf(
                     '<error>Magento boot error, could not handle files: %s %s</error>',
-                    $bootError->getMessage(),
+                    $message,
                     PHP_EOL . $bootError->getTraceAsString() . PHP_EOL
                 )
             );
@@ -150,7 +157,10 @@ class AnalyseCommand extends Command
                     if ($input->getOption('php-strict-errors')) {
                         throw new \RuntimeException($diagnostic);
                     }
-                    $errOutput->writeln($diagnostic, Output::OUTPUT_RAW);
+                    if (!isset($reported[$diagnostic])) {
+                        $reported[$diagnostic] = true;
+                        $errOutput->writeln($diagnostic, Output::OUTPUT_RAW);
+                    }
                 }
                 if ($patchOverrideValidator->hasWarnings()) {
                     $patchFilesToOutput[$file] = $patchFile;

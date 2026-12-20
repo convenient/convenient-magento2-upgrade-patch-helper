@@ -1,0 +1,6 @@
+<routes>
+    <route url="/V1/example/removed" method="GET">
+        <service class="Example\Removed\Api\ExampleInterface" method="get"/>
+        <resources><resource ref="anonymous"/></resources>
+    </route>
+</routes>

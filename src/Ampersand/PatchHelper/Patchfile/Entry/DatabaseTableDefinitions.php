@@ -26,9 +26,17 @@ class DatabaseTableDefinitions
             return [];
         }
 
-        $xml = simplexml_load_file($filepath, \SimpleXMLElement::class, LIBXML_NONET);
-        if ($xml === false) {
-            throw new \InvalidArgumentException("Unable to parse db_schema.xml: $file");
+        $previous = libxml_use_internal_errors(true);
+        try {
+            $xml = simplexml_load_file($filepath, \SimpleXMLElement::class, LIBXML_NONET);
+            if ($xml === false) {
+                $error = libxml_get_last_error();
+                $reason = $error ? "line $error->line: " . trim($error->message) : 'invalid XML';
+                throw new \InvalidArgumentException("$file: $reason");
+            }
+        } finally {
+            libxml_clear_errors();
+            libxml_use_internal_errors($previous);
         }
 
         $tables = [];

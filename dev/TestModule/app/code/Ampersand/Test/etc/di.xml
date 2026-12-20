@@ -14,6 +14,9 @@
         <type name="Ampersand\Removed\Model\Target">
                 <plugin name="removedTarget" type="Ampersand\Test\Plugin\RemovedTarget" />
         </type>
+        <type name="Ampersand\Removed\Model\ChildTarget">
+                <plugin name="removedTarget" type="Ampersand\Test\Plugin\RemovedTarget" />
+        </type>
 
         <type name="Magento\Sales\Block\Adminhtml\Order\Create\Form">
                 <plugin name="AmpersandTestPluginBeforeAfterAround" type="Ampersand\Test\Block\Plugin\OrderCreateFormPlugin" sortOrder="1" />

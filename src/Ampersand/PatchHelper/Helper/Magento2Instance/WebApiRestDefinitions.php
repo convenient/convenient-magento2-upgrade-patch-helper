@@ -2,6 +2,7 @@
 
 namespace Ampersand\PatchHelper\Helper\Magento2Instance;
 
+use Ampersand\PatchHelper\Patchfile\Entry as PatchEntry;
 use Ampersand\PatchHelper\Patchfile\Entry\WebApiRestDefinitions as PatchWebApiRestDefinitions;
 
 class WebApiRestDefinitions
@@ -53,7 +54,7 @@ class WebApiRestDefinitions
                     $this->routeDefinitions[$identity][] = $relativeFile;
                 }
             } catch (\Throwable $throwable) {
-                $errors[] = new \RuntimeException($webApiFile . ': ' . $throwable->getMessage(), 0, $throwable);
+                $errors[] = PatchEntry::createDiagnosticException($webApiFile, $throwable);
             }
         }
         unset($webApiRestDefinitions, $webApiFile, $relativeFile, $identity, $definition);

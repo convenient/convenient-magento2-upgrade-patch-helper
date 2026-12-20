@@ -94,21 +94,42 @@ class InterceptablePhpFunctions
         if (stripos($source, 'extends') === false && stripos($source, 'implements') === false) {
             return [];
         }
+        return self::getDeclaredTarget($source, $class, false)['ancestors'];
+    }
 
+    /**
+     * Only deleted targets need a method scan. For installed classes we can use reflection or the diff.
+     *
+     * @return array{ancestors: string[], parents: string[], methods: array<string, bool>}
+     */
+    public static function getDeclaredTarget(string $source, string $class, bool $readMethods = true): array
+    {
+        $methods = [];
         $name = basename(str_replace('\\', '/', $class));
         $namespace = substr($class, 0, -strlen($name));
         $imports = ['namespace' => rtrim($namespace, '\\')];
         $parents = [];
         $declaration = $matched = false;
-        foreach (token_get_all($source) as $token) {
+        $tokens = token_get_all($source);
+        $final = false;
+        $parentCount = null;
+        foreach ($tokens as $index => $token) {
             if (in_array($token[0], [T_WHITESPACE, T_COMMENT, T_DOC_COMMENT], true)) {
                 continue;
             }
             if ($matched) {
                 if ($token === '{') {
+                    if ($readMethods && !$final) {
+                        $methods = self::getDeclaredMethods($tokens, $index + 1);
+                    }
                     break;
                 }
                 if ($token === ',' || $token[0] === T_EXTENDS || $token[0] === T_IMPLEMENTS) {
+                    // Every type before implements is an extended parent, e.g. StorageInterface
+                    // extends both UrlFinderInterface and UrlPersistInterface.
+                    if ($token[0] === T_IMPLEMENTS) {
+                        $parentCount = count($parents);
+                    }
                     $parents[] = '';
                 } elseif ($parents && is_array($token)) {
                     $parents[count($parents) - 1] .= $token[1];
@@ -133,13 +154,56 @@ class InterceptablePhpFunctions
             }
             $matched = $declaration && $token[0] === T_STRING && strcasecmp($token[1], $name) === 0;
             $declaration = $token[0] === T_CLASS || $token[0] === T_INTERFACE;
+            if ($token[0] === T_FINAL || $token === '{' || $token === ';') {
+                $final = $token[0] === T_FINAL;
+            }
         }
         foreach ($parents as $index => $parent) {
             $alias = explode('\\', $parent, 2)[0];
             $prefix = $imports[strtolower($alias)] ?? $namespace . $alias;
             $parents[$index] = $alias === '' ? ltrim($parent, '\\') : $prefix . substr($parent, strlen($alias));
         }
-        return $parents;
+        return [
+            'ancestors' => $parents,
+            'parents' => $final ? [] : array_slice($parents, 0, $parentCount),
+            'methods' => $methods,
+        ];
+    }
+
+    /**
+     * Read only the original class body. Never load deleted PHP or count functions inside methods.
+     *
+     * @param array<int, array<int, int|string>|string> $tokens
+     * @param int $start
+     * @return array<string, bool>
+     */
+    private static function getDeclaredMethods(array $tokens, int $start): array
+    {
+        $methods = [];
+        $depth = 1;
+        $excluded = $function = false;
+        for ($i = $start; $depth && isset($tokens[$i]); $i++) {
+            $token = $tokens[$i];
+            if ($token === '{' || $token[0] === T_CURLY_OPEN || $token[0] === T_DOLLAR_OPEN_CURLY_BRACES) {
+                $depth++;
+            } elseif ($token === '}') {
+                $depth--;
+            } elseif ($depth !== 1) {
+                continue;
+            } elseif (in_array($token[0], [T_PRIVATE, T_PROTECTED, T_STATIC, T_FINAL], true)) {
+                $excluded = true;
+            } elseif ($token[0] === T_FUNCTION) {
+                $function = true;
+            } elseif ($function && $token[0] === T_STRING) {
+                // An excluded override must mask the parent's public method too.
+                $methods[strtolower($token[1])] = !$excluded && self::isInterceptableName($token[1]);
+                $function = false;
+            }
+            if ($token === '}' || $token === ';') {
+                $excluded = $function = false;
+            }
+        }
+        return $methods;
     }
 
     /**

@@ -11,6 +11,9 @@ use Ampersand\PatchHelper\Patchfile\Entry\HyvaCmsDefinitions;
  */
 class HyvaCmsIncludeJson extends AbstractCheck
 {
+    /** @var array<string, string>|null */
+    private $includePaths;
+
     public function canCheck()
     {
         // Inspect both paths so deleted fragments can still be matched to components using them.
@@ -20,12 +23,35 @@ class HyvaCmsIncludeJson extends AbstractCheck
                 str_starts_with($path, 'vendor/')
                 && str_contains($path, '/etc/hyva_cms/')
                 && !str_ends_with($path, '/components.json')
-                && in_array($path, $this->m2->getHyvaCmsIncludePaths(), true)
+                && in_array($path, $this->getIncludePaths(), true)
             ) {
                 return true;
             }
         }
         return false;
+    }
+
+    /** @return array<string, string> */
+    private function getIncludePaths(): array
+    {
+        if (isset($this->includePaths)) {
+            return $this->includePaths;
+        }
+        $this->includePaths = $this->m2->getHyvaCmsIncludePaths();
+        // A removed module is no longer registered. Resolve only its still-missing references.
+        if (
+            $this->patchEntry->fileWasRemoved()
+            && preg_match('#^app/code/([^/]+)/([^/]+)/(.+)$#', $this->appCodeFilepath, $parts)
+        ) {
+            list(, $vendor, $module, $file) = $parts;
+            $source = $this->patchEntry->getPath() ?: $this->patchEntry->getOriginalPath();
+            foreach (["{$vendor}_{$module}::$file", "{$vendor}_{$module}::/$file"] as $reference) {
+                if (($this->includePaths[$reference] ?? null) === '') {
+                    $this->includePaths[$reference] = $source;
+                }
+            }
+        }
+        return $this->includePaths;
     }
 
     public function check()
@@ -65,7 +91,7 @@ class HyvaCmsIncludeJson extends AbstractCheck
                 }
             }
         } catch (\Throwable $e) {
-            throw new \InvalidArgumentException('Hyva CMS include JSON not parseable: ' . $e->getMessage());
+            throw new \InvalidArgumentException('Hyva CMS include JSON not parseable: ' . $e->getMessage(), 0, $e);
         }
     }
 
@@ -149,7 +175,7 @@ class HyvaCmsIncludeJson extends AbstractCheck
     private function isMaskedByLaterExternalInclude(array $includes, string $source, string $field)
     {
         $foundSource = false;
-        $paths = $this->m2->getHyvaCmsIncludePaths();
+        $paths = $this->getIncludePaths();
         $fragments = $this->m2->getHyvaCmsFragments();
         foreach ($includes as $include) {
             $path = $paths[$include] ?? '';
@@ -191,7 +217,7 @@ class HyvaCmsIncludeJson extends AbstractCheck
     private function includesSource(array $includes, string $source)
     {
         // Declarations use Module_Name::file.json references; patch entries use filesystem paths.
-        $paths = $this->m2->getHyvaCmsIncludePaths();
+        $paths = $this->getIncludePaths();
         foreach ($includes as $include) {
             if (($paths[$include] ?? '') === $source) {
                 return true;

@@ -6,7 +6,7 @@ All changes can be seen here https://github.com/convenient/convenient-magento2-u
 
 ## Fork Notice - Bugfixes
 
-- Fixed detection of customisations affected by removed modules, including preferences and plugins targeting deleted classes.
+- Fixed detection of customisations affected by removed modules, including preferences, inherited plugins and Hyvä CMS includes.
 - Fixed Symfony Console autoloading conflicts to support a wider array of Magento versions.
 - Improved Hyvä compatibility module resolution for template and JavaScript overrides.
 - Improved Hyvä theme fallback detection when store configuration is unavailable.
@@ -35,6 +35,7 @@ See [Checks available](docs/CHECKS_AVAILABLE.md) for detailed reporting behaviou
 ## Fork Notice - Improvements
 
 - Reduced memory usage by reading `vendor.patch` one file at a time.
+- Report file parsing failures on stderr and continue checking other files unless `--php-strict-errors` is set.
 - Added agent guidance and skills for implementing and maintaining upgrade checks.
 - Added scanning of custom Magento area codes for preferences and plugins.
 - Refactored check-specific parsing into dedicated classes.

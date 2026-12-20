@@ -84,6 +84,19 @@ class Entry
         $this->originalFilePath = $originalFilepath;
     }
 
+    /** Give boot and patch errors the same file context without repeating a path supplied by the parser. */
+    public static function formatDiagnostic(string $file, \Throwable $error): string
+    {
+        $message = $error->getMessage();
+        return str_contains($message, $file) ? $message : "$file: $message";
+    }
+
+    /** Keep the parser exception as the cause when reporting a file failure during Magento boot. */
+    public static function createDiagnosticException(string $file, \Throwable $error): \RuntimeException
+    {
+        return new \RuntimeException(self::formatDiagnostic($file, $error), 0, $error);
+    }
+
     /**
      * Record a check failure, such as a plugin class that could not be loaded.
      * Analyse writes it to stderr and fails the run when --php-strict-errors is set.
@@ -363,6 +376,18 @@ class Entry
     }
 
     /**
+     * Read the deleted class without invoking its autoloader or executing original PHP.
+     *
+     * @return array{ancestors: string[], parents: string[], methods: array<string, bool>}
+     */
+    public function getRemovedPhpTarget(string $class, ?string $vendorFile = null): array
+    {
+        $path = $this->originalPathFor($vendorFile);
+        $source = $path && is_file($path) ? file_get_contents($path) : '';
+        return InterceptablePhpFunctions::getDeclaredTarget($source, $class);
+    }
+
+    /**
      * @param string $path
      * @return string[]
      */
@@ -553,14 +578,22 @@ class Entry
     /** @return string[]|null */
     public function getOriginalGraphQLFieldNames(string $vendorFile)
     {
-        // Use the original tree named in the diff. If its root is ambiguous, keep the warning.
-        $suffix = substr($this->newFilePath, strlen('vendor'));
-        if (!str_ends_with($this->originalFilePath, $suffix)) {
-            return null;
+        $path = $this->originalPathFor($vendorFile);
+        return $path === null ? null : $this->getGraphQLSchemaDefinitions()->getFieldNamesFromFilepath($path);
+    }
+
+    /** Resolve the original file or a related vendor file under the same root named in the diff. */
+    private function originalPathFor(?string $vendorFile): ?string
+    {
+        $path = $this->originalFilePath;
+        if ($vendorFile !== null) {
+            $suffix = substr($this->newFilePath, strlen('vendor'));
+            if (!str_ends_with($path, $suffix)) {
+                return null;
+            }
+            $path = substr($path, 0, -strlen($suffix)) . substr($vendorFile, strlen('vendor'));
         }
-        $root = substr($this->originalFilePath, 0, -strlen($suffix));
-        $path = $this->directory . '/' . $root . substr($vendorFile, strlen('vendor'));
-        return $this->getGraphQLSchemaDefinitions()->getFieldNamesFromFilepath($path);
+        return str_starts_with($path, '/') ? $path : $this->directory . '/' . $path;
     }
 
     /** @return array<string, mixed> */

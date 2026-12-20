@@ -108,8 +108,8 @@ class GraphQLSchema extends AbstractCheck
                     unset($this->infos[$graphQlType]);
                 }
             }
-        } catch (\Throwable $throwable) {
-            throw new \InvalidArgumentException('etc/schema.graphqls not parseable: ' . $throwable->getMessage());
+        } catch (\Throwable $e) {
+            throw new \InvalidArgumentException('etc/schema.graphqls not parseable: ' . $e->getMessage(), 0, $e);
         }
     }
 

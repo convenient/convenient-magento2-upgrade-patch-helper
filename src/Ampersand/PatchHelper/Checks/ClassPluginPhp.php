@@ -72,7 +72,8 @@ class ClassPluginPhp extends AbstractCheck
             return;
         }
 
-        $ancestors = [];
+        $original = $removed ? $this->patchEntry->getRemovedPhpTarget($class) : null;
+        $ancestors = $original['ancestors'] ?? [];
         if (!$removed && !class_exists($class, false) && !interface_exists($class, false)) {
             $ancestors = $this->patchEntry->getDeclaredPhpAncestors($class);
             if (!$ancestors && !$this->hasDirectPlugins($class, $areas)) {
@@ -103,16 +104,16 @@ class ClassPluginPhp extends AbstractCheck
         }
 
         $added = !$removed && $this->patchEntry->fileWasAdded();
-        if (!$target && ($added || $ancestors || isset($loadError))) {
+        if (!$removed && !$target && ($added || $ancestors || isset($loadError))) {
             $reason = $loadError ?? 'class could not be loaded.';
             $this->patchEntry->addDiagnostic("Could not inspect plugin target $class: $reason");
             if ($added) {
                 return;
             }
         }
-        if ($removed) {
+        if ($original !== null) {
             $type = Checks::TYPE_METHOD_PLUGIN_DISABLED;
-            $targetMethods = [];
+            $targetMethods = $this->getRemovedMethods($class, $original);
         } elseif ($added) {
             $type = Checks::TYPE_METHOD_PLUGIN_ENABLED;
             $targetMethods = $this->getInterceptableMethods($target);
@@ -120,18 +121,17 @@ class ClassPluginPhp extends AbstractCheck
             $type = Checks::TYPE_METHOD_PLUGIN;
             $targetMethods = $this->patchEntry->getAffectedInterceptablePhpFunctions();
         }
-        if (!$removed && !$targetMethods) {
+        if (!$targetMethods) {
             return;
         }
 
         // Match before, after and around hooks to the affected public methods on the target.
-        // For a deleted class there are no surviving methods to compare, so report every hook.
         foreach ($plugins as $plugin) {
             foreach ($this->getPluginMethods($plugin, $class) as $method) {
                 if (!preg_match('/^(before|after|around)(.+)$/', $method, $matches)) {
                     continue;
                 }
-                if (!$removed && !isset($targetMethods[strtolower($matches[2])])) {
+                if (empty($targetMethods[strtolower($matches[2])])) {
                     continue;
                 }
                 if ($this->patchEntry->vendorChangeIsNotMeaningful()) {
@@ -141,6 +141,55 @@ class ClassPluginPhp extends AbstractCheck
                 }
             }
         }
+    }
+
+    /**
+     * Only follow the original parent chain for matched plugins. A child can inherit save()
+     * from Magento\Framework\Model\AbstractModel without declaring it in the deleted file.
+     *
+     * @param array{ancestors: string[], parents: string[], methods: array<string, bool>} $target
+     * @return array<string, bool>
+     */
+    private function getRemovedMethods(string $class, array $target): array
+    {
+        $methods = [];
+        $seen = [$class => true];
+        $pending = [[$class, $this->patchEntry->getPath(), $target]];
+        while ($pending) {
+            list($class, $file, $target) = array_pop($pending);
+            $methods += $target['methods'];
+            foreach ($target['parents'] as $parent) {
+                if (isset($seen[$parent])) {
+                    continue;
+                }
+                $seen[$parent] = true;
+                $path = $this->getParentVendorPath($class, $file, $parent);
+                if ($path !== null) {
+                    $pending[] = [$parent, $path, $this->patchEntry->getRemovedPhpTarget($parent, $path)];
+                }
+            }
+        }
+        return $methods;
+    }
+
+    /** Resolve the parent's vendor path so the patch entry can read it from the original tree. */
+    private function getParentVendorPath(string $class, string $file, string $parent): ?string
+    {
+        $parts = explode('/', str_replace('\\', '/', $parent), 3);
+        if (!isset($parts[2])) {
+            return null;
+        }
+        list($vendor, $module, $relative) = $parts;
+        // A removed module has no registered path. Its files still share a root.
+        $namespace = "$vendor\\$module\\";
+        $suffix = str_replace('\\', '/', substr($class, strlen($namespace))) . '.php';
+        if (str_starts_with($class, $namespace) && str_ends_with($file, $suffix)) {
+            $root = substr($file, 0, -strlen($suffix));
+        } else {
+            $root = array_search("{$vendor}_$module", $this->m2->getListOfPathsToModules(), true)
+                ?: array_search(strtolower("$vendor/$module"), $this->m2->getListOfPathsToLibrarys(), true);
+        }
+        return $root && str_starts_with($root, 'vendor/') ? $root . $relative . '.php' : null;
     }
 
     /**

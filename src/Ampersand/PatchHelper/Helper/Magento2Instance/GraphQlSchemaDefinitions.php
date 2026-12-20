@@ -2,6 +2,7 @@
 
 namespace Ampersand\PatchHelper\Helper\Magento2Instance;
 
+use Ampersand\PatchHelper\Patchfile\Entry as PatchEntry;
 use Ampersand\PatchHelper\Patchfile\Entry\GraphQLSchemaDefinitions as PatchGraphQlSchemaDefinitions;
 
 class GraphQlSchemaDefinitions
@@ -41,7 +42,7 @@ class GraphQlSchemaDefinitions
                     $this->rootFieldDefinitions[$identity][] = $relativeFile;
                 }
             } catch (\Throwable $throwable) {
-                $errors[] = new \RuntimeException($schemaFile . ': ' . $throwable->getMessage(), 0, $throwable);
+                $errors[] = PatchEntry::createDiagnosticException($schemaFile, $throwable);
             }
         }
         unset($graphQlDefinitions, $schemaFile, $relativeFile, $identity);

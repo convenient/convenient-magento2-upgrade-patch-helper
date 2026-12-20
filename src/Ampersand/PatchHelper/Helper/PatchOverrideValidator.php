@@ -353,7 +353,14 @@ class PatchOverrideValidator
                 continue;
             }
             $checkMade = true;
-            $check->check();
+            try {
+                $check->check();
+            } catch (\InvalidArgumentException $error) {
+                // Report a failed check through the same stderr and strict-mode path as partial results.
+                $this->patchEntry->addDiagnostic(
+                    PatchEntry::formatDiagnostic($this->vendorFilepath, $error->getPrevious() ?? $error)
+                );
+            }
         }
 
         if (!$checkMade) {

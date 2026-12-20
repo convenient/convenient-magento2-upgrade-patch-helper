@@ -28,6 +28,27 @@ PHP;
         $this->assertSame([], InterceptablePhpFunctions::getDeclaredAncestors($source, 'Other'));
     }
 
+    /** Only methods declared on the deleted target can be verified without executing its dependencies. */
+    public function testRemovedTargetDoesNotBorrowMethodsFromOtherClasses(): void
+    {
+        $source = <<<'PHP'
+<?php
+class ParentClass { public function inherited() {} }
+class Target extends ParentClass implements Contract {
+    private function hidden() {}
+    public function __construct() {}
+    public function execute() { function nested() {} }
+}
+final class FinalTarget extends ParentClass { public function execute() {} }
+PHP;
+        $this->assertSame([
+            'ancestors' => ['ParentClass', 'Contract'],
+            'parents' => ['ParentClass'],
+            'methods' => ['hidden' => false, '__construct' => false, 'execute' => true],
+        ], InterceptablePhpFunctions::getDeclaredTarget($source, 'Target'));
+        $this->assertSame([], InterceptablePhpFunctions::getDeclaredTarget($source, 'FinalTarget')['methods']);
+    }
+
     /** A missing parent must not hide plugins declared on imported interfaces. */
     public function testDeclaredAncestorsUseQualifiedNames(): void
     {
