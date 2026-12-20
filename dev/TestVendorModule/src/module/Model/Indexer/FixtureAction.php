@@ -2,8 +2,13 @@
 
 namespace Ampersand\TestVendor\Model\Indexer;
 
-class FixtureAction implements \Magento\Framework\Indexer\ActionInterface
+class FixtureAction implements \Magento\Framework\Indexer\ActionInterface, \Magento\Framework\Mview\ActionInterface
 {
+    /** @inheritdoc */
+    public function execute($ids)
+    {
+    }
+
     public function executeFull()
     {
     }
