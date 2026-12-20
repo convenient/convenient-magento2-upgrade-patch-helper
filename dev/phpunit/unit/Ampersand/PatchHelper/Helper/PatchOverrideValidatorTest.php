@@ -7,6 +7,17 @@ use Ampersand\PatchHelper\Service\GetAppCodePathFromVendorPath;
 
 class PatchOverrideValidatorTest extends \PHPUnit\Framework\TestCase
 {
+    /** Autoloading Magento 2.3's Adminhtml::setUp() causes a fatal signature mismatch with PHPUnit 9. */
+    public function testSkipsMagentoTestFrameworkBeforePluginInspection(): void
+    {
+        $file = 'TestFramework/Unit/Block/Adminhtml.php';
+        $entry = new Entry(BASE_DIR, "vendor/magento/framework/$file", "vendor_orig/magento/framework/$file");
+        $magento = $this->createMock(Magento2Instance::class);
+        $validator = new PatchOverrideValidator($magento, $entry, "app/code/Magento/Framework/$file", []);
+
+        $this->assertFalse($validator->canValidate());
+    }
+
     public function testRemovedModuleReportsItsOriginalDeclarations(): void
     {
         $validator = $this->unmappedFile('magento/module-removed/etc/webapi.xml');

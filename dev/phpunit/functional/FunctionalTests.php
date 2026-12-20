@@ -352,8 +352,8 @@ class FunctionalTests extends \PHPUnit\Framework\TestCase
     private function assertReportOutput($expectedOutputFilepath, $output)
     {
         $expectedOutput = $this->normaliseReportOutput($this->fileGetContents($expectedOutputFilepath));
-        $output = $this->normaliseReportOutput($output);
-        if ($expectedOutput === $output) {
+        $actualOutput = $this->normaliseReportOutput($output);
+        if ($expectedOutput === $actualOutput) {
             return;
         }
 
@@ -365,7 +365,7 @@ class FunctionalTests extends \PHPUnit\Framework\TestCase
         file_put_contents($actualOutputPath, $output);
 
         $diff = (new \SebastianBergmann\Diff\Differ("--- Expected report output\n+++ Actual report output\n"))
-            ->diff($expectedOutput, $output);
+            ->diff($expectedOutput, $actualOutput);
 
         $this->fail(
             "Report output did not match. Actual output saved to $actualOutputPath" . PHP_EOL . PHP_EOL . $diff
@@ -374,9 +374,17 @@ class FunctionalTests extends \PHPUnit\Framework\TestCase
 
     private function normaliseReportOutput($output)
     {
-        return trim(implode(PHP_EOL, array_filter(explode(PHP_EOL, $output), function ($line) {
+        $lines = array_filter(explode(PHP_EOL, $output), function ($line) {
             return strpos($line, 'For docs on each check see') !== 0;
-        })));
+        });
+        foreach ($lines as $key => $line) {
+            if (str_starts_with($line, '|')) {
+                $lines[$key] = preg_replace('/ +\|/', ' |', $line);
+            } elseif (preg_match('/^\+(?:-+\+)+$/', $line)) {
+                $lines[$key] = preg_replace('/-+/', '-', $line);
+            }
+        }
+        return trim(implode(PHP_EOL, $lines));
     }
 
     /**

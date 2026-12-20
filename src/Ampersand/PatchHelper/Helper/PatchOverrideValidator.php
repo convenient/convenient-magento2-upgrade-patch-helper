@@ -323,7 +323,7 @@ class PatchOverrideValidator
 
         $file = $this->vendorFilepath;
 
-        if (str_contains($file, '/Test/')) {
+        if (str_contains($file, '/Test/') || str_contains($file, '/TestFramework/')) {
             return false;
         }
         if (str_contains($file, '/tests/')) {
