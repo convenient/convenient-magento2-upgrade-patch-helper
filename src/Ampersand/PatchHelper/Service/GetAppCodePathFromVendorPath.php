@@ -29,7 +29,18 @@ class GetAppCodePathFromVendorPath
      */
     public function getAppCodePathFromVendorPath(PatchEntry $patchEntry)
     {
-        $path = $patchEntry->getPath();
+        foreach ($patchEntry->getLookupPaths() as $path) {
+            $mapped = $this->getRegisteredPath($path);
+            if ($mapped !== '') {
+                return $mapped;
+            }
+        }
+        return $patchEntry->fileWasRemoved() ? $this->getOriginalModulePath($patchEntry) : '';
+    }
+
+    /** Map a project-relative path using Magento's registered modules, libraries and themes. */
+    private function getRegisteredPath(string $path): string
+    {
         $isMagentoExtendable = false;
 
         foreach ($this->m2->getListOfPathsToModules() as $modulePath => $moduleName) {
@@ -117,7 +128,7 @@ class GetAppCodePathFromVendorPath
                     return $path;
                 }
             }
-            return $patchEntry->fileWasRemoved() ? $this->getOriginalModulePath($patchEntry) : '';
+            return '';
         }
 
         if (!isset($pathToUse, $namespace, $module)) {

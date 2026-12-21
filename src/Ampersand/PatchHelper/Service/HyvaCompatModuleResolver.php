@@ -89,7 +89,7 @@ class HyvaCompatModuleResolver
         foreach ($this->m2->getListOfPathsToModules() as $path => $moduleName) {
             $moduleDirs[$moduleName] = $root . rtrim($path, '/');
         }
-        $changedFile = realpath($root . $this->patchEntry->getPath());
+        $changedFile = $this->patchEntry->getRealPath();
 
         // Original-module change: suppress only when a compatibility file takes precedence.
         if (!empty($compatModules[$module])) {

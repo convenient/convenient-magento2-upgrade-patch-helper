@@ -61,6 +61,18 @@ abstract class AbstractCheck
         $this->ignored = &$ignored;
     }
 
+    /** Return the registered module owning the source file, if any. */
+    protected function getSourceModule(): string
+    {
+        foreach ($this->patchEntry->getLookupPaths() as $path) {
+            $module = $this->m2->getModuleFromPath($path);
+            if ($module) {
+                return $module;
+            }
+        }
+        return '';
+    }
+
     /**
      * @return bool
      */

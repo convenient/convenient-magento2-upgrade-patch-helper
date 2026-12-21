@@ -68,7 +68,9 @@ class FrontendFilePhtml extends AbstractCheck
             $hyvaBaseThemes = $hyvaThemes = []; // Don't do any hyva checks for adminhtml templates
         }
 
+        $sourceModule = '';
         if ($area !== 'adminhtml' && !empty($hyvaThemes)) {
+            $sourceModule = $this->getSourceModule();
             foreach ($this->m2->getListOfHyvaThemeDirectories() as $hyvaThemeDirectory) {
                 if (str_starts_with($this->patchEntry->getPath(), $hyvaThemeDirectory)) {
                     $patchEntryFileIsHyvaBased = true;
@@ -84,7 +86,7 @@ class FrontendFilePhtml extends AbstractCheck
                 }
             }
             if (!$patchEntryFileIsHyvaBased && !$patchEntryFileIsHyvaFallbackThemeBased) {
-                if (strlen($this->m2->getModuleFromPath($this->patchEntry->getPath()))) {
+                if ($sourceModule) {
                     if (!str_starts_with($this->patchEntry->getPath(), 'vendor/magento')) {
                         $patchEntryFileIsCustomModuleBased = true;
                     }
@@ -102,7 +104,7 @@ class FrontendFilePhtml extends AbstractCheck
             $isHyva = isset($hyvaThemes[$theme->getCode()]);
             // Keep normal resolution, then adjust module-file attribution for Hyva themes.
             $paths = array_filter([$this->resolve($type, $name, $area, $theme, $module)]);
-            if ($isHyva && $this->m2->getModuleFromPath($this->patchEntry->getPath())) {
+            if ($isHyva && $sourceModule) {
                 $compatResolver = $compatResolver ?? new HyvaCompatModuleResolver(
                     $this->m2,
                     $this->patchEntry,
@@ -155,7 +157,7 @@ class FrontendFilePhtml extends AbstractCheck
                     continue; // This is a magento file, do not report magento<->magento overrides
                 }
                 if (!in_array($path, $warnings, true)) {
-                    if (!str_ends_with($path, $this->patchEntry->getPath())) {
+                    if (realpath($path) !== $this->patchEntry->getRealPath()) {
                         $warnings[] = $path;
                     }
                 }

@@ -461,9 +461,8 @@ class FrontendFilePhtmlTest extends \PHPUnit\Framework\TestCase
 
     private function analyseModuleFile(Magento2Instance $m2, string $path, array $resolvedModules): array
     {
-        $entry = $this->getMockBuilder(\Ampersand\PatchHelper\Patchfile\Entry::class)->disableOriginalConstructor()->getMock();
-        $entry->method('getPath')->willReturn($path);
-        $entry->method('fileWasRemoved')->willReturn(false);
+        $entry = $this->getMockBuilder(Entry::class)->setConstructorArgs([$m2->getMagentoRoot(), $path, ''])
+            ->onlyMethods(['isRedundantOverride'])->getMock();
         $resolver = $this->getMockBuilder(\Magento\Framework\View\Design\FileResolution\Fallback\Resolver\Minification::class)
             ->setMethods(['resolve'])->getMock();
         $resolver->method('resolve')->willReturnCallback(function ($type, $name, $area, $theme, $locale, $module) use ($resolvedModules, $path) {

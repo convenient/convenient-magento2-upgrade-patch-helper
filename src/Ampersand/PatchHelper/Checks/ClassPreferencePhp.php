@@ -133,7 +133,7 @@ class ClassPreferencePhp extends AbstractCheck
             throw $throwable;
         }
 
-        $pathModule = $this->m2->getModuleFromPath($this->patchEntry->getPath());
+        $pathModule = $this->getSourceModule();
         $preferenceModule = $this->m2->getModuleFromPath($path);
         if ($preferenceModule && $preferenceModule == $pathModule) {
             return false; // This preference is in the same module as the definition of the interface, do not report
