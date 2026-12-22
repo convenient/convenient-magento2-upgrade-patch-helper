@@ -1,11 +1,14 @@
 <?php
 
+use Ampersand\PatchHelper\Command\AnalyseCommand;
+use Ampersand\PatchHelper\Command\AuditCommand;
 use Ampersand\PatchHelper\Helper\Magento2Instance;
 use Ampersand\PatchHelper\Helper\PatchOverrideValidator;
 use Ampersand\PatchHelper\Patchfile\AuditScanner;
 use Ampersand\PatchHelper\Patchfile\Entry;
 use Ampersand\PatchHelper\Patchfile\Reader;
 use Ampersand\PatchHelper\Service\GetAppCodePathFromVendorPath;
+use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Process\Process;
 
@@ -36,7 +39,11 @@ class AuditScannerTest extends \PHPUnit\Framework\TestCase
         (new Filesystem())->remove($this->root);
     }
 
-    /** A real empty-to-installed diff and the scanner must produce identical findings before formatting. */
+    /**
+     * A real empty-to-installed diff and the scanner must produce identical findings before formatting.
+     *
+     * @return void
+     */
     public function testSameFindingsAsAnEmptyBaselineDiff(): void
     {
         $source = BASE_DIR . '/dev/TestVendorModule/src/module';
@@ -72,10 +79,11 @@ class AuditScannerTest extends \PHPUnit\Framework\TestCase
             'definitions' => ['added_card' => []],
         ]]);
         $magento->method('getAreaConfig')->willReturn(['global' => [
+            'virtualPlugin' => ['type' => 'Ampersand\Test\Plugin\ToPluginAndIgnore'],
             'Ampersand\TestVendor\Model\ToPluginAndIgnore' => [
-                'plugins' => [['instance' => 'Ampersand\Test\Plugin\ToPluginAndIgnore']],
+                'plugins' => [['instance' => 'virtualPlugin']],
             ],
-            'preferences' => ['Ampersand\TestVendor\Model\SomeClass' => 'Ampersand\Test\Model\ThirdPartyClass'],
+            'preferences' => ['Ampersand\TestVendor\Model\SomeClass' => '\Ampersand\Test\Model\ThirdPartyClass'],
         ]]);
         $config = $this->getMockBuilder(stdClass::class)->addMethods(['getPreference'])->getMock();
         $config->method('getPreference')->willReturnArgument(0);
@@ -96,15 +104,36 @@ class AuditScannerTest extends \PHPUnit\Framework\TestCase
             'DB schema added', 'GraphQL Query added', 'GraphQL Mutation added', 'GraphQL Type Field added',
         ], array_keys($actual));
         $this->assertSame([], $this->messages);
+
+        // Area DI can use a leading backslash on a preference implementation.
+        $this->assertSame($actual, $this->findings($magento, $this->scanner->iterateFiles(), ['Ampersand']));
+        $excluded = $this->findings($magento, $this->scanner->iterateFiles(), [], ['Ampersand\Test\Model']);
+        $this->assertArrayNotHasKey('Preference', $excluded);
+        $this->assertSame($actual['Plugin Enabled'], $excluded['Plugin Enabled']);
+
+        // An exclusion wins over an explicit inclusion and only affects PHP customisations.
+        $filtered = $this->findings($magento, $this->scanner->iterateFiles(), ['Ampersand'], [
+            'Ampersand\Test\\', 'Ampersand\TestVendor\Setup',
+        ]);
+        unset($actual['Plugin Enabled'], $actual['Preference'], $actual['Setup Patch Data']);
+        $this->assertSame($actual, $filtered);
     }
 
-    /** Collect the original severity, file and value of each finding from the shared validator. */
-    private function findings(Magento2Instance $magento, iterable $entries): array
+    /**
+     * Collect the original severity, file and value of each finding from the shared validator.
+     *
+     * @param Magento2Instance $magento
+     * @param iterable<Entry> $entries
+     * @param string[] $included
+     * @param string[] $excluded
+     * @return array<string, array<string, array<string, string[]>>>
+     */
+    private function findings(Magento2Instance $magento, iterable $entries, array $included = [], array $excluded = []): array
     {
         $resolver = new GetAppCodePathFromVendorPath($magento);
         $findings = [];
         foreach ($entries as $entry) {
-            $validator = new PatchOverrideValidator($magento, $entry, $resolver->getAppCodePathFromVendorPath($entry), []);
+            $validator = new PatchOverrideValidator($magento, $entry, $resolver->getAppCodePathFromVendorPath($entry), $included, $excluded);
             if (!$validator->canValidate()) {
                 continue;
             }
@@ -118,6 +147,139 @@ class AuditScannerTest extends \PHPUnit\Framework\TestCase
             }
         }
         return $findings;
+    }
+
+    /**
+     * An excluded INFO must not select a patch entry, but a warning in the same file still must.
+     *
+     * @return void
+     */
+    public function testInfoFilterControlsReportAndReviewPatch(): void
+    {
+        $hidden = 'vendor/magento/module-hidden/etc/webapi.xml';
+        $mixed = 'vendor/magento/module-mixed/etc/webapi.xml';
+        $visible = 'vendor/magento/module-mixed-extra/etc/webapi.xml';
+        $fs = new Filesystem();
+        $fs->mkdir($this->root . '/empty');
+        $modules = [];
+        foreach ([$hidden => 'hidden', $mixed => 'mixed', $visible => 'visible'] as $file => $route) {
+            $modules[dirname($file, 2) . '/'] = 'Magento_' . ucfirst($route);
+            $fs->dumpFile("$this->root/$file", '<routes><route url="/V1/' . $route . '" method="GET"/></routes>');
+        }
+        $diff = new Process(['diff', '-urN', 'empty', 'vendor'], $this->root);
+        $this->assertSame(1, $diff->run(), $diff->getErrorOutput());
+        file_put_contents($this->root . '/vendor.patch', $diff->getOutput());
+
+        $magento = $this->createMock(Magento2Instance::class);
+        $magento->method('getBootErrors')->willReturn([]);
+        $magento->method('getListOfPathsToModules')->willReturn($modules);
+        $magento->method('getListOfPathsToLibrarys')->willReturn([]);
+        $magento->method('getListOfThemeDirectories')->willReturn([]);
+        $magento->method('getWebApiRestRouteDefinitions')->willReturn([
+            'GET /V1/mixed' => [$mixed, 'app/code/Example/Module/etc/webapi.xml'],
+        ]);
+        foreach ([AuditCommand::class, AnalyseCommand::class] as $class) {
+            $command = $this->getMockBuilder($class)->onlyMethods(['createMagentoInstance'])->getMock();
+            $command->method('createMagentoInstance')->willReturn($magento);
+            $tester = new CommandTester($command);
+            $this->assertSame(0, $tester->execute(['project' => $this->root, '--show-info' => true]));
+            $this->assertStringContainsString('INFO count: 3', $tester->getDisplay());
+
+            $this->assertSame(0, $tester->execute([
+                'project' => $this->root,
+                '--ignore-info-paths' => "./$hidden, vendor/magento/module-mixed/,",
+                '--show-info' => true,
+            ]));
+            $report = $tester->getDisplay();
+            $this->assertStringContainsString('WARN count: 1', $report);
+            $this->assertStringContainsString('INFO count: 1', $report);
+            $this->assertStringNotContainsString($hidden, $report);
+            $this->assertStringContainsString($mixed, $report);
+            $this->assertStringContainsString($visible, $report);
+            if ($class === AuditCommand::class) {
+                $this->assertFileDoesNotExist($this->root . '/vendor_files_to_check.patch');
+            }
+        }
+        $patch = file_get_contents($this->root . '/vendor_files_to_check.patch');
+        $this->assertStringNotContainsString($hidden, $patch);
+        $this->assertStringContainsString($mixed, $patch);
+        $this->assertStringContainsString($visible, $patch);
+    }
+
+    /**
+     * Each file declaring the same REST route or GraphQL field reports the other contributors.
+     *
+     * @return void
+     */
+    public function testReciprocalRestAndGraphQlWarnings(): void
+    {
+        $fs = new Filesystem();
+        $a = 'vendor/example/one/etc';
+        $b = 'vendor/example/two/etc';
+        $c = 'vendor/example/three/etc';
+        $core = 'vendor/magento/catalog/etc';
+        $fs->dumpFile("$this->root/$a/webapi.xml", '<routes><route url="/V1/item" method="GET"/></routes>');
+        $fs->dumpFile("$this->root/$b/webapi.xml", '<routes><route url="/V1/item" method="GET"/><route url="/V1/store" method="GET"/></routes>');
+        $fs->dumpFile("$this->root/$core/webapi.xml", '<routes><route url="/V1/store" method="GET"/></routes>');
+        $fs->dumpFile("$this->root/old/example/one/etc/schema.graphqls", 'type Query { totals: Int }');
+        $fs->dumpFile("$this->root/$a/schema.graphqls", 'type Query { cart: String totals: Float }');
+        $fs->dumpFile("$this->root/$b/schema.graphqls", 'type Query { cart: String totals: Float }');
+        $fs->dumpFile("$this->root/$c/schema.graphqls", 'type Query { cart: String }');
+        $diff = new Process(['diff', '-urN', 'old', 'vendor'], $this->root);
+        $this->assertSame(1, $diff->run(), $diff->getErrorOutput());
+        file_put_contents($this->root . '/vendor.patch', $diff->getOutput());
+
+        $magento = $this->createMock(Magento2Instance::class);
+        $magento->method('getBootErrors')->willReturn([]);
+        $magento->method('getMagentoRoot')->willReturn($this->root);
+        $magento->method('getListOfPathsToModules')->willReturn([
+            'vendor/example/one/' => 'Example_One',
+            'vendor/example/two/' => 'Example_Two',
+            'vendor/example/three/' => 'Example_Three',
+            'vendor/magento/catalog/' => 'Magento_Catalog',
+        ]);
+        $magento->method('getListOfPathsToLibrarys')->willReturn([]);
+        $magento->method('getListOfThemeDirectories')->willReturn([]);
+        $magento->method('getWebApiRestRouteDefinitions')->willReturn([
+            'GET /V1/item' => ["$a/webapi.xml", "$b/webapi.xml"],
+            'GET /V1/store' => ["$core/webapi.xml", "$b/webapi.xml"],
+        ]);
+        $magento->method('getGraphQlRootFieldDefinitions')->willReturn([
+            'Query cart' => ["$a/schema.graphqls", "$b/schema.graphqls", "$c/schema.graphqls"],
+            'Query totals' => ["$a/schema.graphqls", "$b/schema.graphqls"],
+        ]);
+        foreach ([AnalyseCommand::class, AuditCommand::class] as $class) {
+            $command = $this->getMockBuilder($class)->onlyMethods(['createMagentoInstance'])->getMock();
+            $command->method('createMagentoInstance')->willReturn($magento);
+            $tester = new CommandTester($command);
+            $input = ['project' => $this->root];
+            if ($class === AnalyseCommand::class) {
+                $input['--phpstorm-threeway-diff-commands'] = true;
+            }
+            $this->assertSame(0, $tester->execute($input));
+            $report = $tester->getDisplay();
+            $this->assertStringContainsString('WARN count: 12', $report);
+            $this->assertSame(2, substr_count($report, '(GET /V1/item)'));
+            $this->assertSame(2, substr_count($report, '(GET /V1/store)'));
+            $this->assertSame(6, substr_count($report, '(Query cart)'));
+            $this->assertSame(2, substr_count($report, '(Query totals)'));
+            if ($class === AnalyseCommand::class) {
+                $this->assertStringContainsString('GraphQL Query changed', $report);
+                $this->assertStringContainsString('REST WebAPI target changed', $report);
+                $this->assertStringContainsString(
+                    "phpstorm diff $a/schema.graphqls $b/schema.graphqls old/example/one/etc/schema.graphqls",
+                    $report
+                );
+                $patch = file_get_contents($this->root . '/vendor_files_to_check.patch');
+                foreach ([$a, $b, $c] as $module) {
+                    $this->assertStringContainsString("$module/schema.graphqls", $patch);
+                }
+            }
+
+            // Filtering the source files still includes declarations from the other modules.
+            $this->assertSame(0, $tester->execute(['project' => $this->root, '--filter' => "$b/webapi.xml"]));
+            $this->assertStringContainsString("$a/webapi.xml (GET /V1/item)", $tester->getDisplay());
+        }
     }
 
     /** Check eligibility belongs to the validator, including for future file types. */

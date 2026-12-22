@@ -3,38 +3,9 @@
 namespace Ampersand\PatchHelper\Checks;
 
 use Ampersand\PatchHelper\Checks;
-use Ampersand\PatchHelper\Helper\Magento2Instance;
-use Ampersand\PatchHelper\Patchfile\Entry as PatchEntry;
 
 class SetupPatchDataPhp extends AbstractCheck
 {
-    /**
-     * @var string[] $vendorNamespaces
-     */
-    private $vendorNamespaces = [];
-
-    /**
-     * @param Magento2Instance $m2
-     * @param PatchEntry $patchEntry
-     * @param string $appCodeFilepath
-     * @param array<string, array<string, string>> $warnings
-     * @param array<string, array<string, string>> $infos
-     * @param array<string, array<string, string>> $ignored
-     * @param array<int, string> $vendorNamespaces
-     */
-    public function __construct(
-        Magento2Instance $m2,
-        PatchEntry $patchEntry,
-        string $appCodeFilepath,
-        array &$warnings,
-        array &$infos,
-        array &$ignored,
-        array $vendorNamespaces
-    ) {
-        $this->vendorNamespaces = $vendorNamespaces;
-        parent::__construct($m2, $patchEntry, $appCodeFilepath, $warnings, $infos, $ignored);
-    }
-
     /**
      * @return bool
      */
@@ -60,17 +31,7 @@ class SetupPatchDataPhp extends AbstractCheck
         $class = preg_replace('/\\.[^.\\s]{3,4}$/', '', $class);
         $class = str_replace('/', '\\', $class);
 
-        $shouldReport = true;
-        if (!empty($this->vendorNamespaces)) {
-            $shouldReport = false;
-            foreach ($this->vendorNamespaces as $vendorNamespace) {
-                if (str_starts_with($class, $vendorNamespace)) {
-                    $shouldReport = true;
-                    break;
-                }
-            }
-        }
-        if (!$shouldReport) {
+        if (!$this->matchesNamespace($class)) {
             return;
         }
 

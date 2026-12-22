@@ -43,6 +43,18 @@ class MagentoProjectAutoloaderTest extends \PHPUnit\Framework\TestCase
                 ['patch-helper.php', 'list'],
                 null,
             ],
+            'audit with both filters' => [
+                ['patch-helper.php', 'au', '--ignore-info-paths', 'vendor/magento/', '--vendor-namespaces-ignore', 'Meta,Magefan', '/project'],
+                '/project',
+            ],
+            'analyse with an INFO path filter' => [
+                ['patch-helper.php', 'analyse', '--ignore-info-paths', 'vendor/magento/', '/project'],
+                '/project',
+            ],
+            'analyse alias with options' => [
+                ['patch-helper.php', 'a', '-a', '2', '--vendor-namespaces-ignore', 'Meta', '/project'],
+                '/project',
+            ],
             'project with no options' => [
                 ['patch-helper.php', 'analyse', '/project'],
                 '/project',
@@ -213,6 +225,44 @@ class MagentoProjectAutoloaderTest extends \PHPUnit\Framework\TestCase
         ];
     }
 
+    /**
+     * Leave invalid options to Symfony without loading the option value or project as Magento.
+     *
+     * @return void
+     */
+    public function testUpgradeOptionsSkipEarlyAuditBootstrap(): void
+    {
+        $project = $this->createProject(false, "<?php\n\$GLOBALS['magento_project_autoloader_bootstrap_count'] = 1;\n");
+        foreach (['-a', '-va', '--auto-theme-update'] as $option) {
+            $this->assertNull(MagentoProjectAutoloader::getProjectPath(['cli', 'audit', $option, '2', $project]));
+        }
+        foreach (['-a2', '--auto-theme-update=2', '--phpstorm-threeway-diff-commands'] as $option) {
+            $this->assertNull(MagentoProjectAutoloader::registerFromCommandArguments(['cli', 'au', $project, $option]));
+        }
+        $this->assertArrayNotHasKey('magento_project_autoloader_bootstrap_count', $GLOBALS);
+        $this->assertSame('-a', MagentoProjectAutoloader::getProjectPath(['cli', 'audit', '--', '-a']));
+    }
+
+    /**
+     * An installed project needs no upgrade patch for audit. Help and list never load it.
+     *
+     * @return void
+     */
+    public function testAuditBootstrapWithoutPatch(): void
+    {
+        $project = $this->createProject(false, "<?php\n\$GLOBALS['magento_project_autoloader_bootstrap_count'] = 1;\n");
+        foreach (['audit', 'list'] as $command) {
+            $arguments = ['patch-helper.php', $command, $project];
+            if ($command === 'audit') {
+                $arguments[] = '--help';
+            }
+            $this->assertNull(MagentoProjectAutoloader::registerFromCommandArguments($arguments));
+        }
+        $this->assertArrayNotHasKey('magento_project_autoloader_bootstrap_count', $GLOBALS);
+        $this->assertNull(MagentoProjectAutoloader::registerFromCommandArguments(['patch-helper.php', 'audit', $project]));
+        $this->assertSame(1, $GLOBALS['magento_project_autoloader_bootstrap_count']);
+    }
+
     public function testRegisterReturnsWarningWhenVendorPatchIsMissing()
     {
         $project = $this->createProject(false, '<?php');
@@ -267,6 +317,20 @@ class MagentoProjectAutoloaderTest extends \PHPUnit\Framework\TestCase
             )
         );
         $this->assertArrayNotHasKey('magento_project_autoloader_bootstrap_count', $GLOBALS);
+    }
+
+    /**
+     * The analyse alias must bootstrap the project even when a namespace filter precedes its path.
+     *
+     * @return void
+     */
+    public function testAnalyseAliasLoadsMagentoBootstrap(): void
+    {
+        $project = $this->createProject(true, "<?php\n\$GLOBALS['magento_project_autoloader_bootstrap_count'] = 1;\n");
+        $arguments = ['patch-helper.php', 'a', '--vendor-namespaces-ignore', 'Meta,Magefan', $project];
+
+        $this->assertNull(MagentoProjectAutoloader::registerFromCommandArguments($arguments));
+        $this->assertSame(1, $GLOBALS['magento_project_autoloader_bootstrap_count']);
     }
 
     public function testRegisterLoadsMagentoBootstrapOnlyOnce()

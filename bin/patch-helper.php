@@ -20,5 +20,6 @@ if ($currentMemoryLimit !== false && $currentMemoryLimit !== '-1' && (int) $curr
 $application = new Application();
 $analyseCommand = new Ampersand\PatchHelper\Command\AnalyseCommand();
 $application->add($analyseCommand);
+$application->add(new Ampersand\PatchHelper\Command\AuditCommand());
 $application->run();
 exit(0);

@@ -2,6 +2,7 @@
 
 use Ampersand\PatchHelper\Checks\WebApiRestXml;
 use Ampersand\PatchHelper\Helper\Magento2Instance;
+use Ampersand\PatchHelper\Helper\PatchOverrideValidator;
 use Ampersand\PatchHelper\Patchfile\Entry;
 
 class WebApiRestXmlTest extends \PHPUnit\Framework\TestCase
@@ -98,6 +99,46 @@ class WebApiRestXmlTest extends \PHPUnit\Framework\TestCase
             ],
             $this->checkEntry('module-identity')
         );
+    }
+
+    /**
+     * Report each affected route, but compare the two webapi.xml files only once in PhpStorm.
+     *
+     * @return void
+     */
+    public function testThreeWayDiffUsesFilePathsWithoutRouteLabels(): void
+    {
+        $file = 'magento/module-sample/etc/webapi.xml';
+        $other = 'app/code/Vendor/Module/etc/webapi.xml';
+        $this->routeDefinitions = [
+            'GET /V1/secure' => ["vendor/$file", $other],
+            'POST /V1/added' => ["vendor/$file", $other],
+        ];
+        $this->m2->method('getMagentoRoot')->willReturn($this->testResourcesDir);
+        $entry = new Entry($this->testResourcesDir, "vendor/$file", "vendor_orig/$file");
+        $validator = new PatchOverrideValidator($this->m2, $entry, 'app/code/Magento/Sample/etc/webapi.xml', []);
+        $validator->validate();
+
+        $this->assertCount(2, $validator->getWarnings()['REST WebAPI target changed']);
+        $this->assertSame([["vendor/$file", $other, "vendor_orig/$file"]], $validator->getThreeWayDiffData());
+    }
+
+    /**
+     * An added webapi.xml can share a route without having an original file for PhpStorm.
+     *
+     * @return void
+     */
+    public function testNewWebApiFileCanWarnWithoutAThreeWayComparison(): void
+    {
+        $file = 'magento/module-added/etc/webapi.xml';
+        $this->routeDefinitions = ['GET /V1/added-file' => ["vendor/$file", 'app/code/Vendor/Module/etc/webapi.xml']];
+        $this->m2->method('getMagentoRoot')->willReturn($this->testResourcesDir);
+        $entry = new Entry($this->testResourcesDir, "vendor/$file", "vendor_orig/$file");
+        $validator = new PatchOverrideValidator($this->m2, $entry, 'app/code/Magento/Added/etc/webapi.xml', []);
+        $validator->validate();
+
+        $this->assertTrue($validator->hasWarnings());
+        $this->assertSame([], $validator->getThreeWayDiffData());
     }
 
     public function testThirdPartyRouteSharedWithMagentoIsPromotedToWarning()

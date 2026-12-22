@@ -5,16 +5,17 @@ class FunctionalTests extends \PHPUnit\Framework\TestCase
     /**
      * @param $versionPath
      * @param string $arguments
+     * @param string $name
      * @return string
      */
-    private function generateAnalyseCommand($versionPath, $arguments = '')
+    private function generateAnalyseCommand($versionPath, $arguments = '', $name = 'analyse')
     {
         if (!str_contains($arguments, '--php-strict-errors')) {
             $arguments .= ' --php-strict-errors ';
         }
 
         $baseDir = BASE_DIR;
-        $command = "php {$baseDir}/bin/patch-helper.php analyse $arguments {$baseDir}{$versionPath}";
+        $command = "php {$baseDir}/bin/patch-helper.php $name $arguments {$baseDir}{$versionPath}";
         echo PHP_EOL . "Generated command: $command" . PHP_EOL;
         return $command;
     }
@@ -275,6 +276,85 @@ class FunctionalTests extends \PHPUnit\Framework\TestCase
 
         // We should get the same output regardless of whether we are connected to a DB or not
         $this->assertReportOutput('/dev/phpunit/functional/expected_output/magentom24-nodb.out.txt', $output);
+    }
+
+    /**
+     * @group v24nodb
+     * @return void
+     */
+    public function testAuditMagentoTwoFourNoDb()
+    {
+        $project = BASE_DIR . '/dev/instances/magentom24nodb';
+        $command = 'php ' . BASE_DIR . "/bin/patch-helper.php audit $project";
+        $patch = "$project/vendor.patch";
+        $backup = $patch . '.' . bin2hex(random_bytes(8));
+        $this->assertTrue(rename($patch, $backup));
+        try {
+            $patches = function () use ($project) {
+                $hashes = [];
+                foreach (glob("$project/vendor*.patch") as $file) {
+                    $hashes[$file] = sha1_file($file);
+                }
+                return $hashes;
+            };
+            $before = $patches();
+            foreach (['--auto-theme-update', '-a', '--phpstorm-threeway-diff-commands'] as $option) {
+                $error = [];
+                exec("$command $option 2>&1", $error, $return);
+                $this->assertNotSame(0, $return);
+                $this->assertStringContainsString("The \"$option\" option does not exist", implode(PHP_EOL, $error));
+            }
+
+            exec(
+                $command . ' --sort-by-type --show-info --php-strict-errors --vendor-namespaces Ampersand'
+                . ' --ignore-info-paths=vendor/magento/,vendor/adobe/,vendor/adobe-commerce/,vendor/paypal/',
+                $output,
+                $return
+            );
+            $this->assertSame(0, $return);
+            $this->assertSame($before, $patches());
+            $this->assertReportOutput(
+                '/dev/phpunit/functional/expected_output/magentom24nodb-audit.out.txt',
+                implode(PHP_EOL, $output)
+            );
+        } finally {
+            rename($backup, $patch);
+        }
+    }
+
+    /**
+     * @group v24nodb
+     * @return void
+     */
+    public function testMagentoTwoFourNoDbShowInfoWithExclusions(): void
+    {
+        $project = '/dev/instances/magentom24nodb';
+        $module = 'vendor/ampersand/upgrade-patch-helper-test-module/src/module';
+        $command = $this->generateAnalyseCommand(
+            $project,
+            '--sort-by-type --show-info --show-ignore --vendor-namespaces Ampersand'
+            . ' --vendor-namespaces-ignore=' . escapeshellarg('Ampersand\Test\Model,Ampersand\TestVendor\Setup,Ampersand\Test\Plugin\AdobeImsUserProfileVirtual')
+            . ' --ignore-info-paths=vendor/magento/,vendor/paypal/,vendor/dotmailer/,vendor/vertex/,vendor/msp/,vendor/amzn/,vendor/klarna/,vendor/yotpo/'
+            . ",$module/etc/queue_consumer.xml,$module/etc/schema.graphqls",
+            'a'
+        );
+        exec($command, $output, $return);
+        $this->assertEquals(0, $return, "The return code of the command was not zero");
+
+        $lastLine = array_pop($output);
+        $this->assertStringStartsWith('You should review the above', $lastLine);
+
+        $output = implode(PHP_EOL, $output);
+        $this->assertReportOutput('/dev/phpunit/functional/expected_output/magentom24nodb-show-info-with-exclusions.out.txt', $output);
+
+        // The schema still has warnings, whereas the queue consumer only had an excluded INFO.
+        $patch = $this->fileGetContents("$project/vendor_files_to_check.patch");
+        $this->assertStringContainsString("$module/etc/schema.graphqls", $patch);
+        $this->assertStringContainsString("$module/etc/indexer.xml", $patch);
+        $this->assertStringContainsString("$module/Model/InheritedPluginTarget.php", $patch);
+        $this->assertStringNotContainsString("$module/etc/queue_consumer.xml", $patch);
+        $this->assertStringNotContainsString("$module/Model/SomeClass.php", $patch);
+        $this->assertStringNotContainsString("$module/Setup/", $patch);
     }
 
     /**

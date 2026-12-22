@@ -34,6 +34,9 @@ See [Checks available](docs/CHECKS_AVAILABLE.md) for detailed reporting behaviou
 
 ## Fork Notice - Improvements
 
+- Added an [`audit`](./docs/AUDIT.md) command to check an installed Magento project without a vendor patch file.
+- Added [`--vendor-namespaces-ignore`](./docs/USAGE.md#--vendor-namespaces-ignore) to exclude plugins, preferences and setup classes by namespace in `analyse` and `audit`.
+- Added [`--ignore-info-paths`](./docs/USAGE.md#--ignore-info-paths) to hide INFO findings for specific files or directories in both commands while keeping warnings visible.
 - Reduced memory usage by reading `vendor.patch` one file at a time.
 - Report file parsing failures on stderr and continue checking other files unless `--php-strict-errors` is set.
 - Added agent guidance and skills for implementing and maintaining upgrade checks.
