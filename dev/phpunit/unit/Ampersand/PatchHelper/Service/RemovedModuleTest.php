@@ -37,6 +37,18 @@ class RemovedModuleTest extends \PHPUnit\Framework\TestCase
         $this->assertSame('', $this->resolve('example/other/Model/Target.php'));
     }
 
+    /**
+     * An original module.xml must not bring back an explicitly disabled module.
+     *
+     * @return void
+     */
+    public function testDisabledModuleIsNotRecoveredFromOriginalFiles(): void
+    {
+        $this->magento->method('getListOfPathsToModules')->willReturn([]);
+        $this->magento->method('getDisabledModules')->willReturn(['Example_Removed' => null]);
+        $this->assertSame('', $this->resolve(self::MODULE . 'Model/Target.php'));
+    }
+
     public function testInstalledModuleTakesPrecedence(): void
     {
         $this->magento->method('getListOfPathsToModules')->willReturn([

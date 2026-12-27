@@ -15,6 +15,9 @@ class InstalledFiles
     /** @var array<string, array{path: string, module: string|null}> Indexed by real directory. */
     private $registered = [];
 
+    /** @var array<string, true> */
+    private $disabledDirectories = [];
+
     /** @var array<string, string> Module names keyed by the project paths visited during the scan. */
     private $modulePaths = [];
 
@@ -35,6 +38,7 @@ class InstalledFiles
         $this->root = $root;
         $this->report = $report;
         if ($magento) {
+            $this->disabledDirectories = array_fill_keys(array_filter($magento->getDisabledModules()), true);
             foreach ($magento->getListOfPathsToModules() as $path => $name) {
                 $this->register("$root/$path", 'app/code/' . str_replace('_', '/', $name), $name);
             }
@@ -97,7 +101,8 @@ class InstalledFiles
     public function iteratePaths(): \Generator
     {
         $this->modulePaths = [];
-        $seen = [];
+        // Skip disabled module roots through any symlink before indexing their files.
+        $seen = $this->disabledDirectories;
         $ancestors = [$this->root => true];
         yield from $this->walk('vendor', $ancestors, $seen);
         foreach (['app/code', 'app/design', 'app/etc/db_schema.xml'] as $path) {

@@ -228,6 +228,9 @@ fi
 cd -
 if [ "$NODB" == "1" ]; then
   php bin/magento module:enable --all
+  if [[ "$ID" == "m24nodb" ]]; then
+    php bin/magento module:disable Ampersand_AuditDisabled
+  fi
 fi
 
 if [ "$NODB" == "0" ]; then

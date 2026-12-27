@@ -92,11 +92,12 @@ class AnalyseCommand extends Command
 
     /**
      * @param string $projectDir
+     * @param bool $includeDisabledModules
      * @return Helper\Magento2Instance
      */
-    protected function createMagentoInstance(string $projectDir): Helper\Magento2Instance
+    protected function createMagentoInstance(string $projectDir, bool $includeDisabledModules): Helper\Magento2Instance
     {
-        return new Helper\Magento2Instance($projectDir);
+        return new Helper\Magento2Instance($projectDir, $includeDisabledModules);
     }
 
     /**
@@ -161,7 +162,7 @@ class AnalyseCommand extends Command
             $errOutput = $output->getErrorOutput();
         }
 
-        $magento2 = $this->createMagentoInstance($projectDir);
+        $magento2 = $this->createMagentoInstance($projectDir, (bool)$input->getOption('include-disabled-modules'));
         // A malformed file can fail both during Magento boot and when reading its patch entry.
         $reported = [];
         foreach ($magento2->getBootErrors() as $bootError) {

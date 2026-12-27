@@ -65,6 +65,14 @@ php bin/patch-helper.php analyse /path/to/magento2/ --show-info
 
 Show all `INFO` level items, this can be a lot more output and give you a broader view of the system changes.
 
+### --include-disabled-modules
+
+```bash
+php bin/patch-helper.php audit /path/to/magento2/ --include-disabled-modules
+```
+
+Both `analyse` and `audit` skip modules explicitly disabled in `app/etc/config.php` by default. Use this flag to include their files and declarations without enabling them in Magento. Modules missing from the configuration remain eligible, including modules removed during an upgrade.
+
 ### --ignore-info-paths
 
 ```bash

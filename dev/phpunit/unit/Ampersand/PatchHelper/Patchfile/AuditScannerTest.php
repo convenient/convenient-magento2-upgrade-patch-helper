@@ -148,12 +148,15 @@ class AuditScannerTest extends \PHPUnit\Framework\TestCase
         $fs->mkdir("$this->root/app/code/Example");
         $fs->dumpFile("$this->root/vendor/example/module/etc/db_schema.xml", '<schema><table name="vendor_table"/></schema>');
         $fs->dumpFile("$this->root/app/etc/db_schema.xml", '<schema><table name="vendor_table"/></schema>');
-        foreach (['Sample', 'Second'] as $module) {
+        foreach (['Sample', 'Second', 'Disabled'] as $module) {
             $dir = "$this->root/packages/$module";
             $fs->dumpFile("$dir/etc/webapi.xml", '<routes><route url="/V1/cart" method="GET"/></routes>');
             $fs->dumpFile("$dir/etc/schema.graphqls", 'type Query { cart: String }');
             symlink($dir, "$this->root/app/code/Example/$module");
         }
+        // Disabled declarations must stay out of the contributor indexes, even through a vendor alias.
+        $fs->dumpFile("$this->root/packages/Disabled/etc/db_schema.xml", '<schema><table name="vendor_table"/></schema>');
+        symlink("$this->root/packages/Disabled", "$this->root/vendor/example/alias");
         symlink("$this->root/packages/Sample", "$this->root/app/code/Example/AAlias");
         symlink("$this->root/packages/Sample", "$this->root/app/code/Example/ZAlias");
         foreach (['Backup', 'Sample/tests', 'Sample/dev/tools'] as $dir) {
@@ -163,7 +166,9 @@ class AuditScannerTest extends \PHPUnit\Framework\TestCase
             $fs->dumpFile("$this->root/app/code/Example/$dir/etc/queue_consumer.xml", '<config><consumer name="ignored" queue="ignored"/></config>');
         }
         $magento = $this->getMockBuilder(Magento2Instance::class)->disableOriginalConstructor()
-            ->onlyMethods(['getMagentoRoot', 'getListOfPathsToModules', 'getDbSchemaPrimaryDefinition'])->getMock();
+            ->onlyMethods(['getMagentoRoot', 'getListOfPathsToModules', 'getDbSchemaPrimaryDefinition', 'getDisabledModules'])
+            ->getMock();
+        $magento->method('getDisabledModules')->willReturn(['Example_Disabled' => "$this->root/packages/Disabled"]);
         $magento->method('getMagentoRoot')->willReturn($this->root);
         $magento->method('getListOfPathsToModules')->willReturn([
             'app/code/Example/Test/' => 'Example_Test',
@@ -175,6 +180,7 @@ class AuditScannerTest extends \PHPUnit\Framework\TestCase
         foreach (['listProjectFiles', 'prepareWebApiRestXmlData', 'prepareGraphQlSchemaData'] as $method) {
             (new ReflectionMethod(Magento2Instance::class, $method))->invoke($magento);
         }
+        $this->assertNotContains("$this->root/vendor/example/alias/etc/db_schema.xml", $magento->getListOfXmlFiles());
         $a = 'app/code/Example/Sample/etc';
         $b = 'app/code/Example/Second/etc';
         $this->assertSame(['Query cart' => ["$a/schema.graphqls", "$b/schema.graphqls"]], $magento->getGraphQlRootFieldDefinitions());
@@ -619,6 +625,44 @@ class AuditScannerTest extends \PHPUnit\Framework\TestCase
             }
         }
         return $findings;
+    }
+
+    /**
+     * Only the disabled module shares the enabled module's route. The third module has no config entry.
+     *
+     * @runInSeparateProcess
+     * @preserveGlobalState disabled
+     * @return void
+     */
+    public function testIncludeDisabledModules(): void
+    {
+        $fs = new Filesystem();
+        $resources = BASE_DIR . '/dev/phpunit/unit/resources';
+        $fs->copy("$resources/disabled-modules/bootstrap.php", "$this->root/app/bootstrap.php");
+        $routes = "$resources/checks/WebApiRestXml/vendor";
+        foreach (['enabled', 'disabled'] as $module) {
+            $fs->copy("$routes/magento/module-added/etc/webapi.xml", "$this->root/vendor/example/$module/etc/webapi.xml");
+        }
+        $fs->copy("$routes/example/module-third-party-added/etc/webapi.xml", "$this->root/vendor/example/unlisted/etc/webapi.xml");
+        $fs->mkdir("$this->root/empty");
+        $diff = new Process(['diff', '-urN', 'empty', 'vendor'], $this->root);
+        $this->assertSame(1, $diff->run(), $diff->getErrorOutput());
+        file_put_contents("$this->root/vendor.patch", $diff->getOutput());
+        foreach ([new AnalyseCommand(), new AuditCommand()] as $command) {
+            $tester = new CommandTester($command);
+            $input = ['project' => $this->root, '--show-info' => true];
+            $this->assertSame(0, $tester->execute($input));
+            $this->assertStringContainsString('vendor/example/enabled/etc/webapi.xml', $tester->getDisplay());
+            $this->assertStringContainsString('vendor/example/unlisted/etc/webapi.xml', $tester->getDisplay());
+            $this->assertStringNotContainsString('vendor/example/disabled/etc/webapi.xml', $tester->getDisplay());
+            $this->assertStringContainsString('WARN count: 0', $tester->getDisplay());
+
+            $this->assertSame(0, $tester->execute($input + ['--include-disabled-modules' => true]));
+            $this->assertStringContainsString('vendor/example/enabled/etc/webapi.xml', $tester->getDisplay());
+            $this->assertStringContainsString('vendor/example/unlisted/etc/webapi.xml', $tester->getDisplay());
+            $this->assertStringContainsString('vendor/example/disabled/etc/webapi.xml', $tester->getDisplay());
+            $this->assertStringContainsString('WARN count: 2', $tester->getDisplay());
+        }
     }
 
     /**

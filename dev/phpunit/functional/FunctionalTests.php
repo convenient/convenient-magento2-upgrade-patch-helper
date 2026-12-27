@@ -323,6 +323,33 @@ class FunctionalTests extends \PHPUnit\Framework\TestCase
     }
 
     /**
+     * The default analyse and audit goldens must omit this module and its contributions to vendor routes.
+     *
+     * @group v24nodb
+     * @return void
+     */
+    public function testAuditMagentoTwoFourNoDbIncludeDisabledModules(): void
+    {
+        $project = '/dev/instances/magentom24nodb';
+        $config = require BASE_DIR . "$project/app/etc/config.php";
+        $this->assertSame(0, $config['modules']['Ampersand_AuditDisabled']);
+
+        $command = $this->generateAnalyseCommand(
+            $project,
+            '--show-info --include-disabled-modules --filter app/code/Ampersand/AuditDisabled/',
+            'audit'
+        );
+        exec($command, $output, $return);
+        $this->assertSame(0, $return);
+
+        $output = implode(PHP_EOL, $output);
+        $this->assertStringContainsString('upgrade_helper_disabled', $output);
+        $this->assertStringContainsString('POST /V1/upgrade-helper/added', $output);
+        $this->assertStringContainsString('WARN count: 2', $output);
+        $this->assertStringContainsString('INFO count: 2', $output);
+    }
+
+    /**
      * @group v24nodb
      * @return void
      */

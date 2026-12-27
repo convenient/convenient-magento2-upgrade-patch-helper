@@ -48,6 +48,12 @@ class AnalyseCommandDefinition
             'description' => 'Exclude plugin, preference and setup class namespaces (comma separated list)',
         ],
         [
+            'name' => 'include-disabled-modules',
+            'shortcut' => null,
+            'valueMode' => self::VALUE_NONE,
+            'description' => 'Include modules explicitly disabled in app/etc/config.php',
+        ],
+        [
             'name' => 'ignore-info-paths',
             'shortcut' => null,
             'valueMode' => self::VALUE_REQUIRED,

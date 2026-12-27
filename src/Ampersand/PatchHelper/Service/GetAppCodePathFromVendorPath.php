@@ -174,8 +174,8 @@ class GetAppCodePathFromVendorPath
                 $this->originalModules[$dir] = is_file($file) ? $this->readModuleName($file) : null;
             }
             $module = $this->originalModules[$dir];
-            if ($module === '') {
-                return ''; // A malformed declaration must not fall through to a parent module.
+            if ($module === '' || ($module !== null && array_key_exists($module, $this->m2->getDisabledModules()))) {
+                return ''; // A malformed or disabled module must not fall through to a parent module.
             }
             if ($module !== null) {
                 return 'app/code/' . str_replace('_', '/', $module) . substr($path, strlen($dir));

@@ -10,8 +10,10 @@ use Ampersand\PatchHelper\Helper\Magento2Instance\WebApiRestDefinitions;
 use Ampersand\PatchHelper\Patchfile\InstalledFiles;
 use Magento\Framework\App\Area;
 use Magento\Framework\App\Config\ScopeConfigInterface;
+use Magento\Framework\App\DeploymentConfig;
 use Magento\Framework\App\ObjectManager\ConfigLoader\Compiled;
 use Magento\Framework\Component\ComponentRegistrar;
+use Magento\Framework\Config\ConfigOptionsListConstants;
 use Magento\Framework\Filesystem\DirectoryList;
 use Magento\Framework\Interception\PluginListGenerator;
 use Magento\Framework\ObjectManager\ConfigInterface;
@@ -82,6 +84,9 @@ class Magento2Instance
     /** @var  array<string, string> */
     private $listOfPathsToModules = [];
 
+    /** @var array<string, string|null> Disabled module names and their directories, if still installed. */
+    private $disabledModules = [];
+
     /** @var  array<string, string> */
     private $listOfPathsToLibrarys = [];
 
@@ -105,8 +110,9 @@ class Magento2Instance
 
     /**
      * @param string $path
+     * @param bool $includeDisabledModules
      */
-    public function __construct(string $path)
+    public function __construct(string $path, bool $includeDisabledModules = false)
     {
         require_once rtrim($path, '/') . '/app/bootstrap.php';
 
@@ -142,10 +148,24 @@ class Magento2Instance
             $this->loadCompiledPluginDeclarations();
         }
 
+        // Keep disabled names even when only the original module.xml remains.
+        if (!$includeDisabledModules) {
+            $states = $objectManager->get(DeploymentConfig::class)->get(ConfigOptionsListConstants::KEY_MODULES, []);
+            foreach ($states as $name => $state) {
+                if (in_array($state, [0, '0', false], true)) {
+                    $this->disabledModules[$name] = null;
+                }
+            }
+        }
+
         $dirList = $objectManager->get(DirectoryList::class);
         // List of modules and their relative paths
         foreach ($objectManager->get(\Magento\Framework\Module\FullModuleList::class)->getNames() as $moduleName) {
             $dir = $objectManager->get(\Magento\Framework\Module\Dir::class)->getDir($moduleName);
+            if (array_key_exists($moduleName, $this->disabledModules)) {
+                $this->disabledModules[$moduleName] = realpath($dir) ?: null;
+                continue;
+            }
             $dir = sanitize_filepath($dirList->getRoot(), $dir) . '/';
             $this->listOfPathsToModules[$dir] = $moduleName;
         }
@@ -632,6 +652,14 @@ class Magento2Instance
     public function getListOfPathsToModules()
     {
         return $this->listOfPathsToModules;
+    }
+
+    /**
+     * @return array<string, string|null>
+     */
+    public function getDisabledModules(): array
+    {
+        return $this->disabledModules;
     }
 
     /**
