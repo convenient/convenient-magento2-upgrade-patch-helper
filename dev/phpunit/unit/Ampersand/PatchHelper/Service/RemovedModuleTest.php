@@ -305,7 +305,6 @@ class RemovedModuleTest extends \PHPUnit\Framework\TestCase
     ): void {
         $this->magento->method('getListOfPathsToModules')->willReturn([]);
         $this->magento->method('getHyvaBaseThemes')->willReturn([]);
-        $this->magento->method('getHyvaThemes')->willReturn([]);
         $theme = $this->getMockBuilder(Theme::class)->setMethods(['getCode'])->getMock();
         $theme->method('getCode')->willReturn('Example/theme');
         $this->magento->method('getCustomThemes')->willReturn([$theme, $theme]);

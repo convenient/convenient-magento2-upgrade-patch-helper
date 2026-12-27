@@ -169,6 +169,24 @@ class Entry
     }
 
     /**
+     * Match directory prefixes against both the project path and its in-project link target.
+     *
+     * @param string[] $directories
+     * @return bool
+     */
+    public function isInDirectories(array $directories): bool
+    {
+        foreach ($this->getLookupPaths() as $path) {
+            foreach ($directories as $directory) {
+                if (str_starts_with($path, $directory)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
      * @return string
      */
     public function getOriginalPath()

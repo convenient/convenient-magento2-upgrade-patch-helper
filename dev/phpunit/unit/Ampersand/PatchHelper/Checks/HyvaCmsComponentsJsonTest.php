@@ -8,6 +8,22 @@ class HyvaCmsComponentsJsonTest extends \PHPUnit\Framework\TestCase
 {
     private string $resources = BASE_DIR . '/dev/phpunit/unit/resources/checks/HyvaCmsJson/';
 
+    /**
+     * @return void
+     */
+    public function testComponentPathsOnEitherSideOfThePatch(): void
+    {
+        $m2 = $this->createMock(Magento2Instance::class);
+        $warnings = $infos = $ignored = [];
+        $file = 'etc/hyva_cms/components.json';
+        $local = new Entry($this->resources, "app/code/Example/Module/$file", '');
+        $removed = new Entry($this->resources, '', "vendor/example/module/$file");
+        $theme = new Entry($this->resources, "app/design/frontend/Example/theme/$file", '');
+        $this->assertTrue((new HyvaCmsComponentsJson($m2, $local, '', $warnings, $infos, $ignored))->canCheck());
+        $this->assertTrue((new HyvaCmsComponentsJson($m2, $removed, '', $warnings, $infos, $ignored))->canCheck());
+        $this->assertFalse((new HyvaCmsComponentsJson($m2, $theme, '', $warnings, $infos, $ignored))->canCheck());
+    }
+
     public function testHyvaComponentAddRemoveAndChangeWarnForExternalContributor()
     {
         $warnings = $infos = $ignored = [];

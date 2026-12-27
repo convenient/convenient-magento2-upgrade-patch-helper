@@ -98,6 +98,65 @@ abstract class AbstractCheck
         return !$this->vendorNamespaces;
     }
 
+    /**
+     * A warning replaces the upgrade finding. For installed application files, keep
+     * the declaration in the local INFO list as well as reporting the warning.
+     *
+     * @param string $type
+     * @param string $identity
+     * @return void
+     */
+    protected function removePromotedInfo(string $type, string $identity): void
+    {
+        if ($this->patchEntry->getOriginalPath() !== '' || !str_starts_with($this->patchEntry->getPath(), 'app/')) {
+            unset($this->infos[$type][$identity]);
+        }
+    }
+
+    /**
+     * @return string
+     */
+    protected function getViewArea(): string
+    {
+        $file = $this->patchEntry->getPath();
+        return $this->m2->getThemeArea($this->m2->getMagentoRoot() . '/' . $file)
+            ?? (str_contains($file, '/adminhtml/') ? 'adminhtml' : 'frontend');
+    }
+
+    /**
+     * Magento's Fallback\Rule\Theme walks from child to parent, never back to a child or sibling.
+     * A Hyvä fallback is a separate theme, so compare theme files across those two hierarchies.
+     *
+     * @param string $override
+     * @param bool $hyvaFallback
+     * @return bool
+     */
+    protected function isThemeOverride(string $override, bool $hyvaFallback = false): bool
+    {
+        $source = $this->patchEntry->getPath();
+        if (str_ends_with($override, $source)) {
+            return false;
+        }
+        if ((realpath($override) ?: $override) === $this->patchEntry->getRealPath()) {
+            return false;
+        }
+        $children = $this->getChildThemeDirectories();
+        if ($children === null) {
+            return true;
+        }
+        $themeId = $this->m2->getThemeId($override);
+        return $themeId !== null && ($hyvaFallback || isset($children[$themeId]));
+    }
+
+    /**
+     * @return array<string, string>|null Descendants keyed by theme ID, or null outside a theme.
+     */
+    protected function getChildThemeDirectories(): ?array
+    {
+        $source = $this->m2->getMagentoRoot() . '/' . $this->patchEntry->getPath();
+        return $this->m2->getChildThemeDirectories($source);
+    }
+
     /** Return the registered module owning the source file, if any. */
     protected function getSourceModule(): string
     {

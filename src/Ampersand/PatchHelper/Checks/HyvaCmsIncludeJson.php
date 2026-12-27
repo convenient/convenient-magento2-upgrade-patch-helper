@@ -20,7 +20,7 @@ class HyvaCmsIncludeJson extends AbstractCheck
         // Only known include fragments qualify; components.json has its own check.
         foreach ([$this->patchEntry->getPath(), $this->patchEntry->getOriginalPath()] as $path) {
             if (
-                str_starts_with($path, 'vendor/')
+                (str_starts_with($path, 'vendor/') || str_starts_with($path, 'app/code/'))
                 && str_contains($path, '/etc/hyva_cms/')
                 && !str_ends_with($path, '/components.json')
                 && in_array($path, $this->getIncludePaths(), true)

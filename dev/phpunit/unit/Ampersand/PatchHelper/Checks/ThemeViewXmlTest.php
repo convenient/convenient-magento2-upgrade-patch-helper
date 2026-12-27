@@ -16,14 +16,18 @@ class ThemeViewXmlTest extends \PHPUnit\Framework\TestCase
     {
         $this->m2 = $this->getMockBuilder(Magento2Instance::class)
             ->disableOriginalConstructor()
+            ->onlyMethods([
+                'getListOfThemeCodesToPaths', 'getCustomThemes', 'getListOfPathsToModules',
+                'getListOfPathsToLibrarys', 'getMagentoRoot',
+            ])
             ->getMock();
 
         $this->m2->expects($this->once())
             ->method('getListOfThemeCodesToPaths')
             ->willReturn(
                 [
-                    'frontend/ampersand/theme' => 'vendor/ampersand/some-theme',
-                    'frontend/magento/luma' => 'vendor/magento/theme-frontend-luma'
+                    'frontend/ampersand/theme' => $this->testResourcesDir . 'vendor/ampersand/some-theme',
+                    'frontend/magento/luma' => $this->testResourcesDir . 'vendor/magento/theme-frontend-luma'
                 ]
             );
 
@@ -67,13 +71,8 @@ class ThemeViewXmlTest extends \PHPUnit\Framework\TestCase
         $this->m2->expects($this->once())
             ->method('getListOfPathsToLibrarys')
             ->willReturn([]);
-        $this->m2->expects($this->once())
-            ->method('getListOfThemeDirectories')
-            ->willReturn(
-                [
-                    'vendor/magento/theme-frontend-luma/',
-                ]
-            );
+        $this->m2->method('getMagentoRoot')->willReturn(rtrim($this->testResourcesDir, '/'));
+        (new ReflectionMethod(Magento2Instance::class, 'collectThemeDirectories'))->invoke($this->m2, []);
     }
 
     /**
@@ -110,7 +109,7 @@ class ThemeViewXmlTest extends \PHPUnit\Framework\TestCase
         $this->assertNotEmpty($warnings, 'We should have a warning');
         $expectedWarnings = [
             'Override (phtml/js/html)' => [
-                'vendor/ampersand/some-theme/etc/view.xml'
+                $this->testResourcesDir . 'vendor/ampersand/some-theme/etc/view.xml'
             ]
         ];
         $this->assertEquals($expectedWarnings, $warnings);

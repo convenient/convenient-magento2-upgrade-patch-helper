@@ -2,7 +2,8 @@
 
 namespace Ampersand\PatchHelper\Command;
 
-use Ampersand\PatchHelper\Patchfile\AuditScanner;
+use Ampersand\PatchHelper\Helper;
+use Ampersand\PatchHelper\Patchfile\InstalledFiles;
 use Symfony\Component\Console\Output\OutputInterface as Output;
 
 /**
@@ -28,13 +29,14 @@ class AuditCommand extends AnalyseCommand
      *
      * @param string $path
      * @param Output $errOutput
-     * @return AuditScanner
+     * @param Helper\Magento2Instance $magento
+     * @return InstalledFiles
      */
-    protected function getReader(string $path, Output $errOutput)
+    protected function getReader(string $path, Output $errOutput, Helper\Magento2Instance $magento)
     {
-        return new AuditScanner($path, function (string $message) use ($errOutput) {
+        return new InstalledFiles($path, function (string $message) use ($errOutput) {
             $errOutput->writeln($message, Output::OUTPUT_RAW);
-        });
+        }, $magento);
     }
 
     /**

@@ -7,6 +7,7 @@ use Ampersand\PatchHelper\Helper\Magento2Instance\DatabaseSchemaDefinitions;
 use Ampersand\PatchHelper\Helper\Magento2Instance\GraphQlSchemaDefinitions;
 use Ampersand\PatchHelper\Helper\Magento2Instance\HyvaCmsDefinitions;
 use Ampersand\PatchHelper\Helper\Magento2Instance\WebApiRestDefinitions;
+use Ampersand\PatchHelper\Patchfile\InstalledFiles;
 use Magento\Framework\App\Area;
 use Magento\Framework\App\Config\ScopeConfigInterface;
 use Magento\Framework\App\ObjectManager\ConfigLoader\Compiled;
@@ -14,7 +15,6 @@ use Magento\Framework\Component\ComponentRegistrar;
 use Magento\Framework\Filesystem\DirectoryList;
 use Magento\Framework\Interception\PluginListGenerator;
 use Magento\Framework\ObjectManager\ConfigInterface;
-use Magento\Framework\View\Design\Fallback\RulePool;
 use Magento\Framework\View\Design\FileResolution\Fallback\Resolver\Minification;
 use Magento\Framework\View\Design\FileResolution\Fallback\Resolver\Simple;
 use Magento\Framework\View\Design\Theme\ThemeList;
@@ -31,14 +31,8 @@ class Magento2Instance
     /** @var array<string, string> */
     private $listOfThemeCodesToPaths = [];
 
-    /** @var \Magento\Theme\Model\Theme[] */
+    /** @var \Magento\Framework\View\Design\ThemeInterface[] */
     private $hyvaBaseThemes = [];
-
-    /** @var \Magento\Theme\Model\Theme[] */
-    private $hyvaAllThemes = [];
-
-    /** @var \Magento\Theme\Model\Theme[] */
-    private $hyvaFallbackThemes = [];
 
     /** @var \Magento\Theme\Model\Theme[] */
     private $customFrontendThemes = [];
@@ -94,6 +88,12 @@ class Magento2Instance
     /** @var  array<string, string> */
     private $listOfThemeDirectories = [];
 
+    /** @var array<string, string> */
+    private $themeIds = [];
+
+    /** @var array<string, array<string, string>> */
+    private $childThemeDirectories = [];
+
     /** @var  array<string, string> */
     private $listOfHyvaThemeDirectories = [];
 
@@ -142,10 +142,19 @@ class Magento2Instance
             $this->loadCompiledPluginDeclarations();
         }
 
-        // All xml files
         $dirList = $objectManager->get(DirectoryList::class);
-        $this->listXmlFiles([$dirList->getPath('app'), $dirList->getRoot() . '/vendor']);
-        $this->listHtmlFiles([$dirList->getPath('app'), $dirList->getRoot() . '/vendor']);
+        // List of modules and their relative paths
+        foreach ($objectManager->get(\Magento\Framework\Module\FullModuleList::class)->getNames() as $moduleName) {
+            $dir = $objectManager->get(\Magento\Framework\Module\Dir::class)->getDir($moduleName);
+            $dir = sanitize_filepath($dirList->getRoot(), $dir) . '/';
+            $this->listOfPathsToModules[$dir] = $moduleName;
+        }
+
+        ksort($this->listOfPathsToModules);
+
+        $componentRegistrar = $objectManager->get(ComponentRegistrar::class);
+        $this->listOfThemeCodesToPaths = $componentRegistrar->getPaths(ComponentRegistrar::THEME);
+        $modulePaths = $this->listProjectFiles();
         try {
             $this->prepareDbSchemaXmlData();
         } catch (\Throwable $throwable) {
@@ -162,22 +171,12 @@ class Magento2Instance
             $this->bootErrors[] = $throwable;
         }
 
-        // List of modules and their relative paths
-        foreach ($objectManager->get(\Magento\Framework\Module\FullModuleList::class)->getNames() as $moduleName) {
-            $dir = $objectManager->get(\Magento\Framework\Module\Dir::class)->getDir($moduleName);
-            $dir = sanitize_filepath($dirList->getRoot(), $dir) . '/';
-            $this->listOfPathsToModules[$dir] = $moduleName;
-        }
-
-        ksort($this->listOfPathsToModules);
-
         try {
-            $this->prepareHyvaCmsData();
+            $this->prepareHyvaCmsData($modulePaths);
         } catch (\Throwable $throwable) {
             $this->bootErrors[] = $throwable;
         }
 
-        $componentRegistrar = $objectManager->get(ComponentRegistrar::class);
         foreach ($componentRegistrar->getPaths(ComponentRegistrar::LIBRARY) as $lib => $libPath) {
             $libPath = sanitize_filepath($dirList->getRoot(), $libPath) . '/';
             $this->listOfPathsToLibrarys[$libPath] = $lib;
@@ -203,11 +202,6 @@ class Magento2Instance
      */
     private function prepareThemes()
     {
-        $componentRegister = $this->objectManager->get(\Magento\Framework\Component\ComponentRegistrar::class);
-        foreach ($componentRegister->getPaths('theme') as $themeId => $themePath) {
-            $this->listOfThemeCodesToPaths[$themeId] = $themePath;
-        }
-
         $themeList = $this->objectManager->get(ThemeList::class);
         foreach ($themeList as $theme) {
             // ignore Magento themes
@@ -224,25 +218,6 @@ class Magento2Instance
             }
         }
         unset($theme);
-
-        /*
-         * Collect a list of Hyva themes, and any themes which may extend them
-         */
-        foreach ($this->customFrontendThemes as $theme) {
-            if (str_starts_with($theme->getCode(), 'Hyva/')) {
-                $this->hyvaBaseThemes[$theme->getCode()] = $theme;
-                $this->hyvaAllThemes[$theme->getCode()] = $theme;
-                continue;
-            }
-            $origTheme = $theme;
-            while ($theme) {
-                if (str_starts_with($theme->getCode(), 'Hyva/')) {
-                    $this->hyvaAllThemes[$origTheme->getCode()] = $origTheme;
-                }
-                $theme = $theme->getParentTheme();
-            }
-        }
-        unset($origTheme, $theme);
 
         /*
          * Collect a list of hyva fallback themes
@@ -268,119 +243,64 @@ class Magento2Instance
                 );
             }
         } catch (\Throwable $throwable) {
-            $themeFallbackPaths = [];
-            foreach ($this->customFrontendThemes as $theme) {
-                if (isset($this->hyvaAllThemes[$theme->getCode()])) {
+            $themeFallbackPaths = null;
+        }
+        $this->collectThemeDirectories($themeFallbackPaths);
+    }
+
+    /**
+     * Registered roots cover every module subdirectory. Magento's fallback rules also return
+     * non-theme paths such as lib/web and module directories.
+     *
+     * @param string[]|null $fallbackPaths Configured fallback themes, or null when stores are unavailable.
+     * @return void
+     */
+    private function collectThemeDirectories(?array $fallbackPaths): void
+    {
+        $root = $this->getMagentoRoot() . '/';
+        $paths = $this->getListOfThemeCodesToPaths();
+        foreach ($paths as $id => $path) {
+            if (str_starts_with($path, $root)) {
+                $this->listOfThemeDirectories[$id] = rtrim(substr($path, strlen($root)), '/') . '/';
+                $this->themeIds[realpath($path) ?: $path] = $id;
+            }
+        }
+
+        foreach (['frontend', 'adminhtml'] as $area) {
+            foreach ($this->getCustomThemes($area) as $theme) {
+                $code = $theme->getCode();
+                $childId = "$area/$code";
+                if (!isset($this->listOfThemeDirectories[$childId])) {
                     continue;
                 }
-                // In case of emergency assume any custom theme that is not hyva based can be a fallback
-                $themeFallbackPaths[] = 'frontend/' . $theme->getThemePath();
-            }
-        } finally {
-            $themeFallbackPaths = array_unique(array_filter($themeFallbackPaths));
-            $this->hyvaFallbackThemes = array_filter(
-                $this->customFrontendThemes,
-                function ($theme) use ($themeFallbackPaths) {
-                    foreach ($themeFallbackPaths as $path) {
-                        if ($path === 'frontend/' . $theme->getThemePath()) {
-                            return true;
-                        }
+                $child = $paths[$childId];
+                $dirs = [];
+                $base = null;
+                for ($current = $theme; $current; $current = $current->getParentTheme()) {
+                    $id = $area . '/' . $current->getCode();
+                    if (!isset($this->listOfThemeDirectories[$id])) {
+                        continue;
                     }
-                    return false;
-                }
-            );
-            unset($theme, $store, $stores, $scopeConfig, $themeFallbackPaths);
-        }
-
-        /*
-         * Gather a list of all theming and template directories to detect overrides from them
-         *
-         * This means that if any files in these theme dirs change we can run checks on that
-         */
-        $ruleTypes = [
-            RulePool::TYPE_FILE,
-            RulePool::TYPE_TEMPLATE_FILE,
-            RulePool::TYPE_LOCALE_FILE,
-            RulePool::TYPE_STATIC_FILE,
-            RulePool::TYPE_EMAIL_TEMPLATE
-        ];
-
-        $rules = [];
-        /** @var RulePool $rulePool */
-        $rulePool = $this->objectManager->get(RulePool::class);
-        foreach ($ruleTypes as $ruleType) {
-            $rules[] = $rulePool->getRule($ruleType);
-        }
-        unset($ruleType);
-
-        $rootDir = $this->objectManager->get(DirectoryList::class)->getRoot();
-
-        $themeDirs = $hyvaThemDirs = $hyvaThemeFallbackDirs = [];
-
-        $attachVendorThemeDirsToArray =
-            function ($rule, $params, $theme) use ($rootDir, &$themeDirs, &$hyvaThemDirs, &$hyvaThemeFallbackDirs) {
-                $patternDirs = $rule->getPatternDirs($params);
-                foreach ($patternDirs as &$patternDir) {
-                    $patternDir = trim($patternDir);
-                    $patternDir = sanitize_filepath($rootDir, $patternDir);
-                    $patternDir = rtrim($patternDir, '/') . '/';
-                    if (!str_starts_with($patternDir, 'vendor/')) {
-                        continue; // only watch for theme files in vendor
+                    $dirs[$id] = $this->listOfThemeDirectories[$id];
+                    if ($id !== $childId) {
+                        $this->childThemeDirectories[$id][$childId] = $child;
                     }
-                    $themeDirs[$patternDir] = $patternDir;
-                    if (!isset($params['module_name']) && isset($this->hyvaAllThemes[$theme->getCode()])) {
-                        // don't stack on hyva theme dirs when looking at module fallback as that brings down
-                        // paths like vendor/magento/module-here/some/template/path
-                        $hyvaThemDirs[$patternDir] = $patternDir;
-                    }
-                    if (!isset($params['module_name']) && isset($this->hyvaFallbackThemes[$theme->getCode()])) {
-                        // keep track of hyva theme fallback dirs
-                        $hyvaThemeFallbackDirs[$patternDir] = $patternDir;
+                    // Hyva/default and Hyva/default-csp can provide different templates.
+                    if (!$base && str_starts_with($current->getCode(), 'Hyva/')) {
+                        $base = $current;
                     }
                 }
-            };
-        foreach ($this->customFrontendThemes as $theme) {
-            foreach ($rules as $rule) {
-                $params = [
-                    'area' => 'frontend',
-                    'theme' => $theme
-                ];
-                try {
-                    $attachVendorThemeDirsToArray($rule, $params, $theme);
-                } catch (\InvalidArgumentException $invalidArgumentException) {
-                    // suppress when errors, composite rules need module
+                if ($area !== 'frontend') {
+                    continue;
                 }
-                foreach ($this->getListOfPathsToModules() as $module) {
-                    $params['module_name'] = $module;
-                    $attachVendorThemeDirsToArray($rule, $params, $theme);
+                if ($base) {
+                    $this->hyvaBaseThemes[$code] = $base;
+                    $this->listOfHyvaThemeDirectories += $dirs;
+                } elseif ($fallbackPaths === null || in_array($childId, $fallbackPaths, true)) {
+                    $this->listOfHyvaThemeFallbackDirectories += $dirs;
                 }
             }
         }
-        unset($theme, $rule, $params, $module);
-
-        uksort(
-            $themeDirs,
-            function ($a, $b) {
-                return strlen($b) <=> strlen($a);
-            }
-        );
-        $this->listOfThemeDirectories = array_reverse($themeDirs);
-
-        uksort(
-            $hyvaThemDirs,
-            function ($a, $b) {
-                return strlen($b) <=> strlen($a);
-            }
-        );
-        $this->listOfHyvaThemeDirectories = array_reverse($hyvaThemDirs);
-
-        uksort(
-            $hyvaThemeFallbackDirs,
-            function ($a, $b) {
-                return strlen($b) <=> strlen($a);
-            }
-        );
-        $this->listOfHyvaThemeFallbackDirectories = array_reverse($hyvaThemeFallbackDirs);
     }
 
     /**
@@ -392,24 +312,30 @@ class Magento2Instance
     }
 
     /**
-     * Loads list of all xml files into memory to prevent repeat scans of the file system
+     * Index contributors once, using the same logical paths as the installed file scan.
      *
-     * @param string[] $directories
-     * @return void
+     * @return array<string, string> Scanned module paths and names.
      */
-    private function listXmlFiles(array $directories)
+    private function listProjectFiles(): array
     {
-        foreach ($directories as $dir) {
-            $xmlFiles = shell_exec("find {$dir} -name \"*.xml\"");
-            if (!is_string($xmlFiles)) {
-                continue;
+        $root = $this->getMagentoRoot();
+        $files = new InstalledFiles($root, null, $this);
+        foreach ($files->iteratePaths() as $path) {
+            if (str_ends_with($path, '.xml')) {
+                $this->listOfXmlFiles[] = "$root/$path";
+            } elseif (str_ends_with($path, '.html')) {
+                $this->listOfHtmlFiles[] = "$root/$path";
+            } elseif (
+                str_ends_with($path, '/schema.graphqls')
+                && !str_contains($path, '/tests/') && !str_contains($path, '/dev/tools/')
+            ) {
+                $this->listOfGraphQlSchemaFiles[] = "$root/$path";
             }
-
-            $files = array_filter(explode(PHP_EOL, $xmlFiles));
-            $this->listOfXmlFiles = array_merge($this->listOfXmlFiles, $files);
         }
-
         sort($this->listOfXmlFiles);
+        sort($this->listOfHtmlFiles);
+        sort($this->listOfGraphQlSchemaFiles);
+        return $files->getModulePaths();
     }
 
     /**
@@ -510,10 +436,13 @@ class Magento2Instance
         return $this->hyvaCmsFragments;
     }
 
-    /** @return void */
-    private function prepareHyvaCmsData()
+    /**
+     * @param array<string, string> $modulePaths
+     * @return void
+     */
+    private function prepareHyvaCmsData(array $modulePaths)
     {
-        $definitions = new HyvaCmsDefinitions($this->getMagentoRoot(), $this->listOfPathsToModules);
+        $definitions = new HyvaCmsDefinitions($this->getMagentoRoot(), $modulePaths);
         $definitions->prepare();
         $this->hyvaCmsComponentDefinitions = $definitions->getComponents();
         $this->hyvaCmsIncludePaths = $definitions->getIncludePaths();
@@ -527,7 +456,7 @@ class Magento2Instance
      */
     private function prepareWebApiRestXmlData()
     {
-        $rootDir = $this->objectManager->get(DirectoryList::class)->getRoot();
+        $rootDir = $this->getMagentoRoot();
         $definitions = new WebApiRestDefinitions($rootDir, $this->getListOfXmlFiles());
         $this->bootErrors = array_merge($this->bootErrors, $definitions->prepare());
         $this->webApiRestRouteDefinitions = $definitions->getRouteDefinitions();
@@ -540,55 +469,10 @@ class Magento2Instance
      */
     private function prepareGraphQlSchemaData()
     {
-        $rootDir = $this->objectManager->get(DirectoryList::class)->getRoot();
-        $this->listGraphQlSchemaFiles([$rootDir . '/app', $rootDir . '/vendor']);
+        $rootDir = $this->getMagentoRoot();
         $definitions = new GraphQlSchemaDefinitions($rootDir, $this->listOfGraphQlSchemaFiles);
         $this->bootErrors = array_merge($this->bootErrors, $definitions->prepare());
         $this->graphQlRootFieldDefinitions = $definitions->getRootFieldDefinitions();
-    }
-
-    /**
-     * Loads list of all html files into memory to prevent repeat scans of the file system
-     *
-     * @param string[] $directories
-     * @return void
-     */
-    private function listHtmlFiles(array $directories)
-    {
-        foreach ($directories as $dir) {
-            $htmlFiles = shell_exec("find {$dir} -name \"*.html\"");
-            if (!is_string($htmlFiles)) {
-                continue;
-            }
-
-            $files = array_filter(explode(PHP_EOL, $htmlFiles));
-            $this->listOfHtmlFiles = array_merge($this->listOfHtmlFiles, $files);
-        }
-
-        sort($this->listOfHtmlFiles);
-    }
-
-    /**
-     * Loads list of all GraphQL schema files into memory to prevent repeat scans of the file system.
-     *
-     * @param string[] $directories
-     * @return void
-     */
-    private function listGraphQlSchemaFiles(array $directories)
-    {
-        foreach ($directories as $dir) {
-            $graphQlSchemaFiles = shell_exec("find {$dir} -name \"schema.graphqls\"");
-            if (!is_string($graphQlSchemaFiles)) {
-                continue;
-            }
-
-            $files = array_filter(explode(PHP_EOL, $graphQlSchemaFiles), function ($file) {
-                return !str_contains($file, '/tests/') && !str_contains($file, '/dev/tools/');
-            });
-            $this->listOfGraphQlSchemaFiles = array_merge($this->listOfGraphQlSchemaFiles, $files);
-        }
-
-        sort($this->listOfGraphQlSchemaFiles);
     }
 
     /**
@@ -671,19 +555,11 @@ class Magento2Instance
     }
 
     /**
-     * @return \Magento\Theme\Model\Theme[]
+     * @return \Magento\Framework\View\Design\ThemeInterface[] Nearest Hyva base keyed by storefront theme code.
      */
     public function getHyvaBaseThemes()
     {
         return $this->hyvaBaseThemes;
-    }
-
-    /**
-     * @return \Magento\Theme\Model\Theme[]
-     */
-    public function getHyvaThemes()
-    {
-        return $this->hyvaAllThemes;
     }
 
     /**
@@ -692,6 +568,46 @@ class Magento2Instance
     public function getListOfThemeCodesToPaths()
     {
         return $this->listOfThemeCodesToPaths;
+    }
+
+    /**
+     * @param string $file
+     * @return string|null
+     */
+    public function getThemeId(string $file): ?string
+    {
+        // Resolve linked theme directories, but keep a linked file in the theme that declares it.
+        $directory = dirname($file);
+        $directory = (realpath($directory) ?: $directory) . '/';
+        foreach ($this->themeIds as $dir => $id) {
+            if (str_starts_with($directory, $dir . '/')) {
+                return $id;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * A registered admin theme can live anywhere, e.g. vendor/magento/theme-adminhtml-backend.
+     *
+     * @param string $file
+     * @return string|null
+     */
+    public function getThemeArea(string $file): ?string
+    {
+        $id = $this->getThemeId($file);
+        return $id === null ? null : explode('/', $id, 2)[0];
+    }
+
+    /**
+     * @param string $source
+     * @return array<string, string>|null Descendants keyed by theme ID, or null outside a theme.
+     */
+    public function getChildThemeDirectories(string $source): ?array
+    {
+        $id = $this->getThemeId($source);
+        // A theme with no children still owns its files. Its parent cannot override them.
+        return $id === null ? null : ($this->childThemeDirectories[$id] ?? []);
     }
 
     /**

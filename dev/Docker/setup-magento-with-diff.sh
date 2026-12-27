@@ -219,6 +219,12 @@ cp -r TestModule/app/design/frontend/Ampersand ./instances/magento$ID/app/design
 if [[ "${WITH_HYVA:-1}" == "1" ]]; then
   cp -r TestModule/app/design/frontend/Vendor ./instances/magento$ID/app/design/frontend/
 fi
+if [[ "$ID" == "m24nodb" ]]; then
+  cp -R TestAudit/app TestAudit/packages "./instances/magento$ID/"
+  ln -s ../../../packages/audit-source "./instances/magento$ID/app/code/Ampersand/AuditSource"
+  ln -s ../../../../packages/audit-parent "./instances/magento$ID/app/design/frontend/Ampersand/audit-parent"
+  ln -s ../../../../packages/audit-child "./instances/magento$ID/app/design/frontend/Ampersand/audit-child"
+fi
 cd -
 if [ "$NODB" == "1" ]; then
   php bin/magento module:enable --all

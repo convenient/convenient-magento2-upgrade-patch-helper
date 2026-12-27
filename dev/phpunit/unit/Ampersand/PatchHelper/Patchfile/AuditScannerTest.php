@@ -1,11 +1,12 @@
 <?php
 
+use Ampersand\PatchHelper\Checks\ThemeViewXml;
 use Ampersand\PatchHelper\Command\AnalyseCommand;
 use Ampersand\PatchHelper\Command\AuditCommand;
 use Ampersand\PatchHelper\Helper\Magento2Instance;
 use Ampersand\PatchHelper\Helper\PatchOverrideValidator;
-use Ampersand\PatchHelper\Patchfile\AuditScanner;
 use Ampersand\PatchHelper\Patchfile\Entry;
+use Ampersand\PatchHelper\Patchfile\InstalledFiles;
 use Ampersand\PatchHelper\Patchfile\Reader;
 use Ampersand\PatchHelper\Service\GetAppCodePathFromVendorPath;
 use Symfony\Component\Console\Tester\CommandTester;
@@ -20,7 +21,7 @@ class AuditScannerTest extends \PHPUnit\Framework\TestCase
     /** @var string[] */
     private $messages = [];
 
-    /** @var AuditScanner */
+    /** @var InstalledFiles */
     private $scanner;
 
     /** Use an isolated project so the comparison never touches a Magento installation. */
@@ -28,7 +29,8 @@ class AuditScannerTest extends \PHPUnit\Framework\TestCase
     {
         $this->root = sys_get_temp_dir() . '/patch-helper-scan-' . bin2hex(random_bytes(8));
         mkdir($this->root, 0700);
-        $this->scanner = new AuditScanner($this->root, function (string $message) {
+        $this->root = realpath($this->root);
+        $this->scanner = new InstalledFiles($this->root, function (string $message) {
             $this->messages[] = $message;
         });
     }
@@ -67,7 +69,11 @@ class AuditScannerTest extends \PHPUnit\Framework\TestCase
         require_once $local . '/code/Ampersand/Test/Model/ThirdPartyClass.php';
 
         $magento = $this->createMock(Magento2Instance::class);
-        $magento->method('getListOfPathsToModules')->willReturn(['vendor/example/module/' => 'Ampersand_TestVendor']);
+        $magento->method('getListOfPathsToModules')->willReturn([
+            'vendor/example/module/' => 'Ampersand_TestVendor',
+            'app/code/Ampersand/TestVendor/' => 'Ampersand_TestVendor',
+        ]);
+        $magento->method('getListOfThemeCodesToPaths')->willReturn([]);
         $magento->method('getListOfPathsToLibrarys')->willReturn([]);
         $magento->method('getListOfThemeDirectories')->willReturn([]);
         $magento->method('getListOfHtmlFiles')->willReturn([$this->root . '/app' . $override]);
@@ -117,6 +123,472 @@ class AuditScannerTest extends \PHPUnit\Framework\TestCase
         ]);
         unset($actual['Plugin Enabled'], $actual['Preference'], $actual['Setup Patch Data']);
         $this->assertSame($actual, $filtered);
+
+        // Compare identical fixtures in both locations, including PHP targets and setup.
+        $fs->mirror($module, $this->root . '/app/code/Ampersand/TestVendor');
+        $files = new InstalledFiles($this->root, null, $magento);
+        $both = $this->findings($magento, $files->iterateFiles());
+        foreach ($expected as $type => $findings) {
+            foreach ($findings as $file => $values) {
+                $path = str_replace('vendor/example/module/', 'app/code/Ampersand/TestVendor/', $file);
+                $this->assertSame($values, $both[$type][$file], $file);
+                $this->assertSame($values, $both[$type][$path], $path);
+            }
+        }
+    }
+
+    /**
+     * Use the actual contributor indexes so linked declarations cannot warn about their own aliases.
+     *
+     * @return void
+     */
+    public function testLinkedLocalDeclarationsAndInfoOrder(): void
+    {
+        $fs = new Filesystem();
+        $fs->mkdir("$this->root/app/code/Example");
+        $fs->dumpFile("$this->root/vendor/example/module/etc/db_schema.xml", '<schema><table name="vendor_table"/></schema>');
+        $fs->dumpFile("$this->root/app/etc/db_schema.xml", '<schema><table name="vendor_table"/></schema>');
+        foreach (['Sample', 'Second'] as $module) {
+            $dir = "$this->root/packages/$module";
+            $fs->dumpFile("$dir/etc/webapi.xml", '<routes><route url="/V1/cart" method="GET"/></routes>');
+            $fs->dumpFile("$dir/etc/schema.graphqls", 'type Query { cart: String }');
+            symlink($dir, "$this->root/app/code/Example/$module");
+        }
+        symlink("$this->root/packages/Sample", "$this->root/app/code/Example/AAlias");
+        symlink("$this->root/packages/Sample", "$this->root/app/code/Example/ZAlias");
+        foreach (['Backup', 'Sample/tests', 'Sample/dev/tools'] as $dir) {
+            $fs->dumpFile("$this->root/app/code/Example/$dir/etc/schema.graphqls", 'type Query { cart: String }');
+        }
+        foreach (['Test', 'Sample/Test/Unit', 'Sample/TestFramework'] as $dir) {
+            $fs->dumpFile("$this->root/app/code/Example/$dir/etc/queue_consumer.xml", '<config><consumer name="ignored" queue="ignored"/></config>');
+        }
+        $magento = $this->getMockBuilder(Magento2Instance::class)->disableOriginalConstructor()
+            ->onlyMethods(['getMagentoRoot', 'getListOfPathsToModules', 'getDbSchemaPrimaryDefinition'])->getMock();
+        $magento->method('getMagentoRoot')->willReturn($this->root);
+        $magento->method('getListOfPathsToModules')->willReturn([
+            'app/code/Example/Test/' => 'Example_Test',
+            'packages/Sample/' => 'Example_Sample',
+            'packages/Second/' => 'Example_Second',
+            'vendor/example/module/' => 'Example_Module',
+        ]);
+        $magento->method('getDbSchemaPrimaryDefinition')->willReturn(['vendor_table' => 'vendor/example/module/etc/db_schema.xml']);
+        foreach (['listProjectFiles', 'prepareWebApiRestXmlData', 'prepareGraphQlSchemaData'] as $method) {
+            (new ReflectionMethod(Magento2Instance::class, $method))->invoke($magento);
+        }
+        $a = 'app/code/Example/Sample/etc';
+        $b = 'app/code/Example/Second/etc';
+        $this->assertSame(['Query cart' => ["$a/schema.graphqls", "$b/schema.graphqls"]], $magento->getGraphQlRootFieldDefinitions());
+        $this->assertSame(['GET /V1/cart' => ["$a/webapi.xml", "$b/webapi.xml"]], $magento->getWebApiRestRouteDefinitions());
+
+        $command = $this->getMockBuilder(AuditCommand::class)->onlyMethods(['createMagentoInstance'])->getMock();
+        $command->method('createMagentoInstance')->willReturn($magento);
+        $tester = new CommandTester($command);
+        foreach ([false, true] as $sort) {
+            $this->assertSame(0, $tester->execute(['project' => $this->root, '--show-info' => true, '--sort-by-type' => $sort]));
+            $report = $tester->getDisplay();
+            $this->assertStringContainsString('WARN count: 5', $report);
+            $this->assertStringContainsString('INFO count: 6', $report);
+            $this->assertSame(2, substr_count($report, '(Query cart)'));
+            $this->assertSame(2, substr_count($report, '(GET /V1/cart)'));
+            $this->assertSame(2, substr_count($report, 'app/etc/db_schema.xml'));
+            $this->assertLessThan(strrpos($report, 'vendor/example/module/'), strrpos($report, "$b/webapi.xml"));
+        }
+    }
+
+    /**
+     * A registered path takes priority over aliases even when it differs from the module name.
+     *
+     * @return void
+     */
+    public function testRegisteredDirectoryWinsOverEarlierAliases(): void
+    {
+        $fs = new Filesystem();
+        $module = 'app/code/Example/Source';
+        $fs->dumpFile("$this->root/$module/etc/module.xml", '<config><module name="Example_Sample"/></config>');
+        $fs->mkdir("$this->root/vendor/example");
+        symlink("$this->root/$module", "$this->root/vendor/example/sample");
+        symlink("$this->root/$module", "$this->root/app/code/Example/Sample");
+        $magento = $this->createMock(Magento2Instance::class);
+        $magento->method('getListOfPathsToModules')->willReturn(["$module/" => 'Example_Sample']);
+        $magento->method('getListOfThemeCodesToPaths')->willReturn([]);
+        $files = new InstalledFiles($this->root, null, $magento);
+        $this->assertSame(["$module/etc/module.xml"], iterator_to_array($files->iteratePaths(), false));
+    }
+
+    /**
+     * @return array<string, array{bool}>
+     */
+    public function installationLocations(): array
+    {
+        return ['local' => [false], 'linked' => [true]];
+    }
+
+    /**
+     * @return array<string, array{bool, bool, string}>
+     */
+    public function themeRegistrations(): array
+    {
+        return [
+            'local' => [false, false, 'app/design/adminhtml/Example'],
+            'registered real path' => [true, false, 'app/design/adminhtml/Example'],
+            'registered link' => [true, true, 'app/design/adminhtml/Example'],
+            'vendor admin themes without an area in the path' => [false, false, 'vendor/example'],
+        ];
+    }
+
+    /**
+     * Module files can be overridden by any theme, but a parent theme only by its descendants.
+     *
+     * @dataProvider themeRegistrations
+     * @param bool $linked
+     * @param bool $registerLink
+     * @param string $themeRoot
+     * @return void
+     */
+    public function testThemeOverrides(bool $linked, bool $registerLink, string $themeRoot): void
+    {
+        $fs = new Filesystem();
+        $fs->mkdir("$this->root/vendor");
+        $module = 'app/code/Example/Sample/view/adminhtml';
+        $files = [
+            'templates/item.phtml', 'web/js/item.js', 'web/js/shared.js',
+            'email/item.html', 'web/template/item.html', 'layout/item.xml',
+        ];
+        foreach ($files as $file) {
+            $fs->dumpFile("$this->root/$module/$file", 'module');
+        }
+        $themes = $paths = $dirs = [];
+        foreach (['parent', 'child', 'sibling'] as $name) {
+            $theme = $this->getMockBuilder(stdClass::class)->addMethods(['getCode', 'getParentTheme'])->getMock();
+            $theme->method('getCode')->willReturn("Example/$name");
+            // Walk each chain once. The parent also appears in the child's chain.
+            $theme->expects($this->exactly($name === 'parent' ? 2 : 1))
+                ->method('getParentTheme')->willReturn($name === 'child' ? $themes['parent'] : null);
+            $themes[$name] = $theme;
+            // Registration uses Example/parent even though the directory is named base.
+            $dir = $themeRoot . '/' . ($name === 'parent' ? 'base' : $name);
+            $dirs[$name] = "$dir/";
+            if ($linked) {
+                $fs->mkdir(["$this->root/packages/$name", dirname("$this->root/$dir")]);
+                symlink("$this->root/packages/$name", "$this->root/$dir");
+            } else {
+                $fs->mkdir("$this->root/$dir");
+            }
+            $paths["adminhtml/Example/$name"] = $registerLink ? "$this->root/$dir" : realpath("$this->root/$dir");
+            $fs->dumpFile("$this->root/$dir/etc/view.xml", "<view>$name</view>");
+            foreach ($files as $file) {
+                if ($name === 'child' && $file === 'web/js/shared.js') {
+                    // Only the file is linked. Its contents are distinct from the parent's script.
+                    $fs->dumpFile("$this->root/packages/shared.js", 'shared');
+                    symlink("$this->root/packages/shared.js", "$this->root/$dir/Example_Sample/$file");
+                    continue;
+                }
+                $fs->dumpFile("$this->root/$dir/Example_Sample/$file", $name);
+            }
+        }
+        if ($linked) {
+            symlink("$this->root/packages/child", "$this->root/app/design/adminhtml/Example/alias");
+        }
+        $fs->copy(BASE_DIR . '/dev/TestVendorModule/src/module/etc/csp_whitelist.xml', $paths['adminhtml/Example/parent'] . '/etc/csp_whitelist.xml');
+        $fs->dumpFile("$this->root/app/design/adminhtml/Example/backup/Example_Sample/layout/item.xml", 'backup');
+        $magento = $this->getMockBuilder(Magento2Instance::class)->disableOriginalConstructor()->onlyMethods([
+            'getMagentoRoot', 'getListOfPathsToModules', 'getListOfThemeCodesToPaths',
+            'getCustomThemes', 'getMinificationResolver',
+        ])->getMock();
+        $magento->method('getMagentoRoot')->willReturn($this->root);
+        $magento->method('getListOfPathsToModules')->willReturn(['app/code/Example/Sample/' => 'Example_Sample']);
+        $magento->method('getListOfThemeCodesToPaths')->willReturn($paths);
+        $magento->method('getCustomThemes')->willReturnMap([['frontend', []], ['adminhtml', $themes]]);
+        (new ReflectionMethod(Magento2Instance::class, 'collectThemeDirectories'))->invoke($magento, []);
+        $resolver = $this->getMockBuilder(stdClass::class)->addMethods(['resolve'])->getMock();
+        $resolver->method('resolve')->willReturnCallback(function ($type, $file, $area, $theme) use ($paths) {
+            $folder = $type === 'template' ? 'templates' : 'web';
+            return $paths["$area/" . $theme->getCode()] . "/Example_Sample/$folder/$file";
+        });
+        $magento->method('getMinificationResolver')->willReturn($resolver);
+        (new ReflectionMethod(Magento2Instance::class, 'listProjectFiles'))->invoke($magento);
+        $scanner = new InstalledFiles($this->root, null, $magento);
+        $findings = $this->findings($magento, $scanner->iterateFiles());
+        $this->assertArrayHasKey($dirs['parent'] . 'etc/csp_whitelist.xml', $findings['CSP added']);
+        $overrides = $findings['Override (phtml/js/html)'];
+        foreach ($files as $file) {
+            $this->assertCount(3, $overrides["$module/$file"]['WARN'], $file);
+            $this->assertSame(
+                [realpath($paths['adminhtml/Example/child'] . "/Example_Sample/$file")],
+                array_map('realpath', $overrides[$dirs['parent'] . "Example_Sample/$file"]['WARN'])
+            );
+        }
+        $this->assertSame(
+            [$this->root . '/' . $dirs['child'] . 'Example_Sample/layout/item.xml'],
+            $overrides[$dirs['parent'] . 'Example_Sample/layout/item.xml']['WARN']
+        );
+        $this->assertSame(
+            [$paths['adminhtml/Example/child'] . '/etc/view.xml'],
+            $overrides[$dirs['parent'] . 'etc/view.xml']['WARN']
+        );
+        $this->assertSame(
+            [$paths['adminhtml/Example/child'] . '/Example_Sample/web/js/shared.js'],
+            $overrides[$dirs['parent'] . 'Example_Sample/web/js/shared.js']['WARN']
+        );
+        $this->assertCount(13, $overrides);
+        if ($themeRoot === 'vendor/example') {
+            foreach ($files as $file) {
+                $path = $dirs['parent'] . "Example_Sample/$file";
+                $fs->dumpFile("$this->root/original/$file", 'original');
+                $entry = new Entry($this->root, $path, "original/$file");
+                $this->assertSame(
+                    ['Override (phtml/js/html)' => [$path => $overrides[$path]]],
+                    $this->findings($magento, [$entry])
+                );
+            }
+        }
+    }
+
+    /**
+     * A Hyvä child overrides its vendor parent. A separate fallback theme can be compared
+     * with both, but a resolver returning the module file is never a theme override.
+     *
+     * @testWith ["vendor/example/parent", ["Example/child"]]
+     *           ["vendor/example/child", []]
+     *           ["app/design/frontend/Example/fallback", ["Hyva/default", "Example/child"]]
+     *           ["vendor/magento/module-sample/view/frontend", ["Example/fallback"], "Hyva/default"]
+     *           ["vendor/magento/module-sample/view/frontend", ["Example/child", "Example/fallback"], "Hyva/default-csp"]
+     * @param string $source
+     * @param string[] $expected
+     * @param string $parent
+     * @return void
+     */
+    public function testHyvaThemeOverrides(string $source, array $expected, string $parent = 'Hyva/default'): void
+    {
+        $fs = new Filesystem();
+        $file = 'Magento_Sample/templates/item.phtml';
+        $fallback = 'app/design/frontend/Example/fallback';
+        $module = "$this->root/vendor/magento/module-sample/view/frontend/templates/item.phtml";
+        $themes = $paths = $files = [];
+        foreach (['parent' => 'Hyva/default', 'other' => 'Hyva/default-csp', 'child' => 'Example/child'] as $name => $code) {
+            $theme = $this->getMockBuilder(stdClass::class)->addMethods(['getCode', 'getParentTheme'])->getMock();
+            $theme->method('getCode')->willReturn($code);
+            $theme->method('getParentTheme')->willReturn($name === 'child' ? $themes[$parent] : null);
+            $themes[$code] = $theme;
+            $paths["frontend/$code"] = "$this->root/vendor/example/$name";
+            $files[$code] = $name === 'other' ? $module : "$this->root/vendor/example/$name/$file";
+            $fs->dumpFile($files[$code], $name);
+        }
+        $fallbackTheme = $this->getMockBuilder(stdClass::class)->addMethods(['getCode', 'getParentTheme'])->getMock();
+        $fallbackTheme->method('getCode')->willReturn('Example/fallback');
+        $themes['Example/fallback'] = $fallbackTheme;
+        $paths['frontend/Example/fallback'] = "$this->root/$fallback";
+        $files['Example/fallback'] = "$this->root/$fallback/$file";
+        $fs->dumpFile($files['Example/fallback'], 'fallback');
+        $magento = $this->getMockBuilder(Magento2Instance::class)->disableOriginalConstructor()->onlyMethods([
+            'getMagentoRoot', 'getListOfThemeCodesToPaths', 'getCustomThemes', 'getMinificationResolver',
+            'getListOfPathsToModules',
+        ])->getMock();
+        $magento->method('getMagentoRoot')->willReturn($this->root);
+        $magento->method('getListOfPathsToModules')->willReturn(['vendor/magento/module-sample/' => 'Magento_Sample']);
+        $magento->method('getListOfThemeCodesToPaths')->willReturn($paths);
+        $magento->method('getCustomThemes')->willReturnMap([['frontend', $themes], ['adminhtml', []]]);
+        (new ReflectionMethod(Magento2Instance::class, 'collectThemeDirectories'))->invoke($magento, ['frontend/Example/fallback']);
+        $resolver = $this->getMockBuilder(stdClass::class)->addMethods(['resolve'])->getMock();
+        $resolver->method('resolve')->willReturnCallback(function ($type, $name, $area, $theme) use ($files) {
+            return $files[$theme->getCode()];
+        });
+        $magento->method('getMinificationResolver')->willReturn($resolver);
+
+        $path = str_starts_with($source, 'vendor/magento/') ? "$source/templates/item.phtml" : "$source/$file";
+        $fs->dumpFile("$this->root/original/$file", 'original');
+        $warnings = [];
+        foreach ($expected as $code) {
+            $warnings['Override (phtml/js/html)'][$path]['WARN'][] = $files[$code];
+        }
+        foreach (['', "original/$file"] as $original) {
+            $this->assertSame($warnings, $this->findings($magento, [new Entry($this->root, $path, $original)]));
+        }
+    }
+
+    /**
+     * @testWith ["templates/item.phtml"]
+     *           ["web/js/item.js"]
+     * @param string $file
+     * @return void
+     */
+    public function testInstalledBaseOverridesInBothAreas(string $file): void
+    {
+        $fs = new Filesystem();
+        $magento = $this->registeredModule('vendor/example/module/');
+        $path = "vendor/example/module/view/base/$file";
+        $fs->dumpFile("$this->root/$path", 'installed');
+        $fs->dumpFile("$this->root/original/$file", 'original');
+        $overrides = [];
+        foreach (['frontend', 'adminhtml'] as $area) {
+            $overrides[$area] = "$this->root/app/design/$area/Example/theme/Ampersand_TestVendor/$file";
+            $fs->dumpFile($overrides[$area], $area);
+        }
+        $theme = $this->getMockBuilder(stdClass::class)->addMethods(['getCode'])->getMock();
+        $magento->method('getCustomThemes')->willReturn([$theme]);
+        $resolver = $this->getMockBuilder(stdClass::class)->addMethods(['resolve'])->getMock();
+        $resolver->method('resolve')->willReturnCallback(function ($type, $name, $area) use ($overrides) {
+            return $overrides[$area];
+        });
+        $magento->method('getMinificationResolver')->willReturn($resolver);
+        foreach (['', "original/$file"] as $original) {
+            $findings = $this->findings($magento, [new Entry($this->root, $path, $original)]);
+            $this->assertSame(array_values($overrides), $findings['Override (phtml/js/html)'][$path]['WARN']);
+        }
+
+        // The admin theme now overrides the module's adminhtml file instead of its base file.
+        $fs->dumpFile("$this->root/vendor/example/module/view/adminhtml/$file", 'admin source');
+        $findings = $this->findings($magento, [new Entry($this->root, $path, '')]);
+        $this->assertSame([$overrides['frontend']], $findings['Override (phtml/js/html)'][$path]['WARN']);
+    }
+
+    /**
+     * @return void
+     */
+    public function testChildViewXmlLinkedToParentIsNotAnOverride(): void
+    {
+        $fs = new Filesystem();
+        $source = 'app/design/frontend/Example/parent/etc/view.xml';
+        $child = "$this->root/app/design/frontend/Example/child";
+        $fs->dumpFile("$this->root/$source", '<view/>');
+        $fs->mkdir("$child/etc");
+        symlink("$this->root/$source", "$child/etc/view.xml");
+        $magento = $this->createMock(Magento2Instance::class);
+        $magento->method('getChildThemeDirectories')->willReturn(['frontend/Example/child' => $child]);
+        $warnings = $infos = $ignored = [];
+        $entry = new Entry($this->root, $source, '');
+        $check = new ThemeViewXml($magento, $entry, $source, $warnings, $infos, $ignored);
+        $check->check();
+        $this->assertSame([], $warnings);
+    }
+
+    /**
+     * Local theme roots cover all module subdirectories. Hyva still needs the fallback paths.
+     *
+     * @dataProvider installationLocations
+     * @param bool $linked
+     * @return void
+     */
+    public function testLocalThemeDirectoryIndex(bool $linked): void
+    {
+        $dir = 'app/design/frontend/Example/theme/';
+        $registered = $linked ? 'packages/parent/' : $dir;
+        $fs = new Filesystem();
+        $fs->mkdir(["$this->root/vendor", "$this->root/$registered", "$this->root/app/design/frontend/Example"]);
+        if ($linked) {
+            symlink("$this->root/$registered", rtrim("$this->root/$dir", '/'));
+        }
+        $theme = $this->getMockBuilder(stdClass::class)->addMethods(['getCode', 'getParentTheme'])->getMock();
+        $theme->method('getCode')->willReturn('Example/theme');
+        $magento = $this->getMockBuilder(Magento2Instance::class)->disableOriginalConstructor()
+            ->onlyMethods(['getMagentoRoot', 'getListOfThemeCodesToPaths', 'getListOfPathsToModules', 'getCustomThemes'])->getMock();
+        $magento->method('getMagentoRoot')->willReturn($this->root);
+        $magento->method('getListOfThemeCodesToPaths')->willReturn(['frontend/Example/theme' => "$this->root/$registered"]);
+        $magento->expects($this->never())->method('getListOfPathsToModules');
+        $magento->method('getCustomThemes')->willReturnMap([['frontend', [$theme]], ['adminhtml', []]]);
+
+        (new ReflectionMethod(Magento2Instance::class, 'collectThemeDirectories'))->invoke($magento, null);
+        $this->assertSame([$registered], array_values($magento->getListOfThemeDirectories()));
+        $fallbacks = $magento->getListOfHyvaThemeFallbackDirectories();
+        $this->assertSame([$registered], array_values($fallbacks));
+        foreach (['templates/item.phtml', 'Example_Sample/templates/item.phtml'] as $name) {
+            $file = $dir . $name;
+            $fs->dumpFile("$this->root/$file", 'item');
+            $this->assertTrue((new Entry($this->root, $file, ''))->isInDirectories($fallbacks));
+        }
+        $this->assertFalse((new Entry($this->root, 'lib/web/item.js', ''))->isInDirectories($fallbacks));
+    }
+
+    /**
+     * Only an explicit replacement is redundant. A link to the source or an extension is not.
+     *
+     * @return void
+     */
+    public function testThemeLinksToSourceAreNotOverrides(): void
+    {
+        $fs = new Filesystem();
+        $source = 'vendor/example/sample/view/frontend/layout/item.xml';
+        $linked = "$this->root/app/design/frontend/Example/linked/Example_Sample/layout/override/base/item.xml";
+        $copy = "$this->root/app/design/frontend/Example/copy/Example_Sample/layout/override/base/item.xml";
+        $extension = "$this->root/app/design/frontend/Example/extension/Example_Sample/layout/item.xml";
+        $fs->dumpFile("$this->root/$source", '<page/>');
+        $fs->mkdir(dirname($linked));
+        symlink("$this->root/$source", $linked);
+        $fs->copy("$this->root/$source", $copy);
+        $fs->copy("$this->root/$source", $extension);
+        $magento = $this->createMock(Magento2Instance::class);
+        $magento->method('getListOfPathsToModules')->willReturn(['vendor/example/sample/' => 'Example_Sample']);
+        $magento->method('getListOfPathsToLibrarys')->willReturn([]);
+        $magento->method('getListOfThemeDirectories')->willReturn([]);
+        $magento->method('getListOfXmlFiles')->willReturn([$linked, $copy, $extension]);
+        $this->assertSame([
+            'Redundant Override' => [$source => ['WARN' => [$copy]]],
+        ], $this->findings($magento, [new Entry($this->root, $source, '')]));
+    }
+
+    /**
+     * A theme override names the ancestor whose layout it replaces.
+     *
+     * @return void
+     */
+    public function testRedundantLayoutMustTargetTheSourceTheme(): void
+    {
+        $source = 'vendor/example/parent/Example_Sample/page_layout/item.xml';
+        $dir = "$this->root/app/design/frontend/Example/child/Example_Sample/page_layout";
+        $copy = "$dir/override/theme/Example/parent/item.xml";
+        $files = [$copy, "$dir/item.xml", "$dir/override/base/item.xml", "$dir/override/theme/Example/other/item.xml"];
+        $fs = new Filesystem();
+        $fs->dumpFile("$this->root/$source", '<layout/>');
+        foreach ($files as $file) {
+            $fs->copy("$this->root/$source", $file);
+        }
+        $magento = $this->createMock(Magento2Instance::class);
+        $magento->method('getListOfPathsToModules')->willReturn([]);
+        $magento->method('getListOfPathsToLibrarys')->willReturn([]);
+        $magento->method('getListOfThemeDirectories')->willReturn(['vendor/example/parent/']);
+        $magento->method('getThemeId')->willReturn('frontend/Example/parent');
+        $magento->method('getListOfXmlFiles')->willReturn($files);
+        $this->assertSame([
+            'Redundant Override' => [$source => ['WARN' => [$copy]]],
+        ], $this->findings($magento, [new Entry($this->root, $source, '')]));
+    }
+
+    /**
+     * A local component can mask an included field from another local module.
+     * The linked module must never be reported as overriding its own component.
+     *
+     * @dataProvider installationLocations
+     * @param bool $linked
+     * @return void
+     */
+    public function testLocalHyvaInclude(bool $linked): void
+    {
+        $fs = new Filesystem();
+        $fs->mkdir("$this->root/vendor");
+        $source = 'app/code/Example/Sample/etc/hyva_cms/fields.json';
+        $other = 'app/code/Example/Other/etc/hyva_cms/components.json';
+        $registered = $linked ? 'packages/test/' : 'app/code/Example/Sample/';
+        if ($linked) {
+            $fs->mkdir(["$this->root/packages/test", "$this->root/app/code/Example"]);
+            symlink("$this->root/packages/test", "$this->root/app/code/Example/Sample");
+        }
+        $fs->dumpFile("$this->root/app/code/Example/Sample/etc/hyva_cms/components.json", '{"banner":{"label":"Banner"}}');
+        $fs->dumpFile("$this->root/$source", '{"title":{"type":"text"}}');
+        $fs->dumpFile("$this->root/$other", '{"card":{"content":{"includes":"Example_Sample::etc/hyva_cms/fields.json","title":{"type":"text"}}}}');
+        $magento = $this->getMockBuilder(Magento2Instance::class)->disableOriginalConstructor()
+            ->onlyMethods(['getMagentoRoot', 'getListOfPathsToModules'])->getMock();
+        $magento->method('getMagentoRoot')->willReturn($this->root);
+        $modules = [$registered => 'Example_Sample', 'app/code/Example/Other/' => 'Example_Other'];
+        $magento->method('getListOfPathsToModules')->willReturn($modules);
+        $paths = (new ReflectionMethod(Magento2Instance::class, 'listProjectFiles'))->invoke($magento);
+        (new ReflectionMethod(Magento2Instance::class, 'prepareHyvaCmsData'))->invoke($magento, $paths);
+        $this->assertSame($source, $magento->getHyvaCmsIncludePaths()['Example_Sample::etc/hyva_cms/fields.json']);
+        $this->assertArrayHasKey($source, $magento->getHyvaCmsFragments());
+        $scanner = new InstalledFiles($this->root, null, $magento);
+        $value = "$other (card)";
+        $this->assertSame([
+            'Hyva CMS Include added' => [$source => ['WARN' => [$value => $value]]],
+        ], $this->findings($magento, $scanner->iterateFiles()));
     }
 
     /**
@@ -172,6 +644,7 @@ class AuditScannerTest extends \PHPUnit\Framework\TestCase
 
         $magento = $this->createMock(Magento2Instance::class);
         $magento->method('getBootErrors')->willReturn([]);
+        $magento->method('getListOfThemeCodesToPaths')->willReturn([]);
         $magento->method('getListOfPathsToModules')->willReturn($modules);
         $magento->method('getListOfPathsToLibrarys')->willReturn([]);
         $magento->method('getListOfThemeDirectories')->willReturn([]);
@@ -231,6 +704,7 @@ class AuditScannerTest extends \PHPUnit\Framework\TestCase
 
         $magento = $this->createMock(Magento2Instance::class);
         $magento->method('getBootErrors')->willReturn([]);
+        $magento->method('getListOfThemeCodesToPaths')->willReturn([]);
         $magento->method('getMagentoRoot')->willReturn($this->root);
         $magento->method('getListOfPathsToModules')->willReturn([
             'vendor/example/one/' => 'Example_One',

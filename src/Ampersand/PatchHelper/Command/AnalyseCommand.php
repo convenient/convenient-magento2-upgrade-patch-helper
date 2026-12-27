@@ -72,9 +72,10 @@ class AnalyseCommand extends Command
     /**
      * @param string $path
      * @param Output $errOutput
-     * @return Patchfile\Reader|Patchfile\AuditScanner
+     * @param Helper\Magento2Instance $magento
+     * @return Patchfile\Reader|Patchfile\InstalledFiles
      */
-    protected function getReader(string $path, Output $errOutput)
+    protected function getReader(string $path, Output $errOutput, Helper\Magento2Instance $magento)
     {
         return new Patchfile\Reader($path);
     }
@@ -179,7 +180,7 @@ class AnalyseCommand extends Command
         }
         $output->writeln('<info>Magento has been instantiated</info>', Output::VERBOSITY_VERBOSE);
 
-        $reader = $this->getReader($sourcePath, $errOutput);
+        $reader = $this->getReader($sourcePath, $errOutput, $magento2);
         if (static::USE_PATCH) {
             $output->writeln('<info>Patch file has been parsed</info>', Output::VERBOSITY_VERBOSE);
         }
@@ -338,12 +339,16 @@ class AnalyseCommand extends Command
 
         // Default sort function is to ensure warnings are at the top
         $sortFunction = function ($a, $b) {
+            if ($a[0] === Validator::LEVEL_INFO && $b[0] === Validator::LEVEL_INFO) {
+                return str_starts_with($b[2], 'app/code/') <=> str_starts_with($a[2], 'app/code/');
+            }
             return strcmp($a[0], $b[0]) * -1;
         };
         if ($input->getOption('sort-by-type')) {
-            $sortFunction = function ($a, $b) {
-                if (strcmp($a[0], $b[0]) !== 0) {
-                    return strcmp($a[0], $b[0]) * -1;
+            $sortFunction = function ($a, $b) use ($sortFunction) {
+                $order = $sortFunction($a, $b);
+                if ($order !== 0) {
+                    return $order;
                 }
                 if (strcmp($a[1], $b[1]) !== 0) {
                     return strcmp($a[1], $b[1]);

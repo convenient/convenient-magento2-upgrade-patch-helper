@@ -187,8 +187,7 @@ class FrontendFileJsTest extends \PHPUnit\Framework\TestCase
             'app/design/frontend/Vendor/hyva-theme/',
         ]);
         $m2->method('getListOfHyvaThemeFallbackDirectories')->willReturn([]);
-        $m2->method('getHyvaBaseThemes')->willReturn(['Hyva/default' => $baseTheme]);
-        $m2->method('getHyvaThemes')->willReturn(['Hyva/default' => $baseTheme, 'Vendor/hyva-theme' => $theme]);
+        $m2->method('getHyvaBaseThemes')->willReturn(['Hyva/default' => $baseTheme, 'Vendor/hyva-theme' => $baseTheme]);
         $m2->method('getCustomThemes')->with('frontend')->willReturn([$theme]);
         $m2->method('getMinificationResolver')->willReturn($resolver);
 

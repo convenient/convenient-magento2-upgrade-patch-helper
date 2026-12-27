@@ -219,8 +219,7 @@ class FrontendFilePhtmlTest extends \PHPUnit\Framework\TestCase
             'app/design/frontend/Vendor/hyva-theme/',
         ]);
         $m2->method('getListOfHyvaThemeFallbackDirectories')->willReturn([]);
-        $m2->method('getHyvaBaseThemes')->willReturn(['Hyva/default' => $baseTheme]);
-        $m2->method('getHyvaThemes')->willReturn(['Hyva/default' => $baseTheme, 'Vendor/hyva-theme' => $theme]);
+        $m2->method('getHyvaBaseThemes')->willReturn(['Hyva/default' => $baseTheme, 'Vendor/hyva-theme' => $baseTheme]);
         $m2->method('getCustomThemes')->with('frontend')->willReturn([$theme]);
         $m2->method('getMinificationResolver')->willReturn($resolver);
 
@@ -414,9 +413,10 @@ class FrontendFilePhtmlTest extends \PHPUnit\Framework\TestCase
         $theme = $this->getMockBuilder(\Magento\Theme\Model\Theme::class)->setMethods(['getCode'])->getMock();
         $theme->method('getCode')->willReturn($themeCode);
         $m2->method('getMagentoRoot')->willReturn($this->testResourcesDir . 'hyva-compatibility');
-        $m2->method('getCustomThemes')->with($area)->willReturn([$theme]);
-        $m2->method('getHyvaThemes')->willReturn(['Vendor/hyva-theme' => $theme]);
-        $m2->method('getHyvaBaseThemes')->willReturn([]);
+        $m2->method('getCustomThemes')->willReturnCallback(function ($requestedArea) use ($area, $theme) {
+            return $requestedArea === $area ? [$theme] : [];
+        });
+        $m2->method('getHyvaBaseThemes')->willReturn(['Vendor/hyva-theme' => $theme]);
         $m2->method('getListOfHyvaThemeDirectories')->willReturn([]);
         $m2->method('getListOfHyvaThemeFallbackDirectories')->willReturn([]);
         $m2->method('getListOfPathsToLibrarys')->willReturn([]);

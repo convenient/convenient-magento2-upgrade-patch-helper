@@ -1,0 +1,11 @@
+type Query {
+    upgradeHelperAuditLabel: String
+}
+
+type Mutation {
+    upgradeHelperAuditRefresh: Boolean
+}
+
+extend type StoreConfig {
+    upgradeHelperAuditEnabled: Boolean
+}
