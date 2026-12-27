@@ -21,18 +21,19 @@ class AuditScannerTest extends \PHPUnit\Framework\TestCase
     /** @var string[] */
     private $messages = [];
 
-    /** @var InstalledFiles */
-    private $scanner;
-
     /** Use an isolated project so the comparison never touches a Magento installation. */
     protected function setUp(): void
     {
         $this->root = sys_get_temp_dir() . '/patch-helper-scan-' . bin2hex(random_bytes(8));
         mkdir($this->root, 0700);
         $this->root = realpath($this->root);
-        $this->scanner = new InstalledFiles($this->root, function (string $message) {
+    }
+
+    private function scanner(Magento2Instance $magento): InstalledFiles
+    {
+        return new InstalledFiles($this->root, function (string $message) {
             $this->messages[] = $message;
-        });
+        }, $magento);
     }
 
     /** Remove the temporary project without following its symlinks. */
@@ -102,7 +103,7 @@ class AuditScannerTest extends \PHPUnit\Framework\TestCase
         $expected = $this->findings($magento, $reader->iterateFiles());
         unlink($this->root . '/reference.patch');
 
-        $actual = $this->findings($magento, $this->scanner->iterateFiles());
+        $actual = $this->findings($magento, $this->scanner($magento)->iterateFiles());
         $this->assertSame($expected, $actual);
         $this->assertEqualsCanonicalizing([
             'Plugin Enabled', 'Preference', 'Redundant Override', 'Setup Patch Data', 'Hyva CMS added',
@@ -112,13 +113,13 @@ class AuditScannerTest extends \PHPUnit\Framework\TestCase
         $this->assertSame([], $this->messages);
 
         // Area DI can use a leading backslash on a preference implementation.
-        $this->assertSame($actual, $this->findings($magento, $this->scanner->iterateFiles(), ['Ampersand']));
-        $excluded = $this->findings($magento, $this->scanner->iterateFiles(), [], ['Ampersand\Test\Model']);
+        $this->assertSame($actual, $this->findings($magento, $this->scanner($magento)->iterateFiles(), ['Ampersand']));
+        $excluded = $this->findings($magento, $this->scanner($magento)->iterateFiles(), [], ['Ampersand\Test\Model']);
         $this->assertArrayNotHasKey('Preference', $excluded);
         $this->assertSame($actual['Plugin Enabled'], $excluded['Plugin Enabled']);
 
         // An exclusion wins over an explicit inclusion and only affects PHP customisations.
-        $filtered = $this->findings($magento, $this->scanner->iterateFiles(), ['Ampersand'], [
+        $filtered = $this->findings($magento, $this->scanner($magento)->iterateFiles(), ['Ampersand'], [
             'Ampersand\Test\\', 'Ampersand\TestVendor\Setup',
         ]);
         unset($actual['Plugin Enabled'], $actual['Preference'], $actual['Setup Patch Data']);
@@ -154,6 +155,9 @@ class AuditScannerTest extends \PHPUnit\Framework\TestCase
             $fs->dumpFile("$dir/etc/schema.graphqls", 'type Query { cart: String }');
             symlink($dir, "$this->root/app/code/Example/$module");
         }
+        // Matching declarations in an unregistered dependency must not contribute to either command.
+        $fs->copy("$this->root/packages/Sample/etc/webapi.xml", "$this->root/vendor/example/backup/etc/webapi.xml");
+        $fs->copy("$this->root/packages/Sample/etc/schema.graphqls", "$this->root/vendor/example/backup/etc/schema.graphqls");
         // Disabled declarations must stay out of the contributor indexes, even through a vendor alias.
         $fs->dumpFile("$this->root/packages/Disabled/etc/db_schema.xml", '<schema><table name="vendor_table"/></schema>');
         symlink("$this->root/packages/Disabled", "$this->root/vendor/example/alias");
@@ -294,6 +298,10 @@ class AuditScannerTest extends \PHPUnit\Framework\TestCase
         }
         if ($linked) {
             symlink("$this->root/packages/child", "$this->root/app/design/adminhtml/Example/alias");
+            if (!$registerLink) {
+                // Example/base is not the conventional link for Example/parent.
+                $dirs['parent'] = 'packages/parent/';
+            }
         }
         $fs->copy(BASE_DIR . '/dev/TestVendorModule/src/module/etc/csp_whitelist.xml', $paths['adminhtml/Example/parent'] . '/etc/csp_whitelist.xml');
         $fs->dumpFile("$this->root/app/design/adminhtml/Example/backup/Example_Sample/layout/item.xml", 'backup');
@@ -563,38 +571,42 @@ class AuditScannerTest extends \PHPUnit\Framework\TestCase
      * A local component can mask an included field from another local module.
      * The linked module must never be reported as overriding its own component.
      *
-     * @dataProvider installationLocations
-     * @param bool $linked
-     * @return void
+     * @testWith ["app/code/Example/Sample", "app/code/Example/Sample"]
+     *           ["packages/test", "app/code/Example/Sample"]
+     *           ["packages/test", "packages/test"]
      */
-    public function testLocalHyvaInclude(bool $linked): void
+    public function testLocalHyvaInclude(string $registered, string $directory): void
     {
         $fs = new Filesystem();
         $fs->mkdir("$this->root/vendor");
-        $source = 'app/code/Example/Sample/etc/hyva_cms/fields.json';
+        $source = "$directory/etc/hyva_cms/fields.json";
         $other = 'app/code/Example/Other/etc/hyva_cms/components.json';
-        $registered = $linked ? 'packages/test/' : 'app/code/Example/Sample/';
-        if ($linked) {
-            $fs->mkdir(["$this->root/packages/test", "$this->root/app/code/Example"]);
-            symlink("$this->root/packages/test", "$this->root/app/code/Example/Sample");
+        if ($registered !== $directory) {
+            $fs->mkdir(["$this->root/$registered", dirname("$this->root/$directory")]);
+            symlink("$this->root/$registered", "$this->root/$directory");
         }
-        $fs->dumpFile("$this->root/app/code/Example/Sample/etc/hyva_cms/components.json", '{"banner":{"label":"Banner"}}');
+        $components = "$directory/etc/hyva_cms/components.json";
+        $fs->dumpFile("$this->root/$components", '{"banner":{"label":"Banner"}}');
         $fs->dumpFile("$this->root/$source", '{"title":{"type":"text"}}');
-        $fs->dumpFile("$this->root/$other", '{"card":{"content":{"includes":"Example_Sample::etc/hyva_cms/fields.json","title":{"type":"text"}}}}');
+        $fs->dumpFile("$this->root/$other", '{"banner":{"label":"Other"},"card":{"content":{"includes":"Example_Sample::etc/hyva_cms/fields.json","title":{"type":"text"}}}}');
         $magento = $this->getMockBuilder(Magento2Instance::class)->disableOriginalConstructor()
             ->onlyMethods(['getMagentoRoot', 'getListOfPathsToModules'])->getMock();
         $magento->method('getMagentoRoot')->willReturn($this->root);
-        $modules = [$registered => 'Example_Sample', 'app/code/Example/Other/' => 'Example_Other'];
+        $modules = ["$registered/" => 'Example_Sample', 'app/code/Example/Other/' => 'Example_Other'];
         $magento->method('getListOfPathsToModules')->willReturn($modules);
         $paths = (new ReflectionMethod(Magento2Instance::class, 'listProjectFiles'))->invoke($magento);
         (new ReflectionMethod(Magento2Instance::class, 'prepareHyvaCmsData'))->invoke($magento, $paths);
         $this->assertSame($source, $magento->getHyvaCmsIncludePaths()['Example_Sample::etc/hyva_cms/fields.json']);
         $this->assertArrayHasKey($source, $magento->getHyvaCmsFragments());
         $scanner = new InstalledFiles($this->root, null, $magento);
-        $value = "$other (card)";
-        $this->assertSame([
-            'Hyva CMS Include added' => [$source => ['WARN' => [$value => $value]]],
-        ], $this->findings($magento, $scanner->iterateFiles()));
+        $findings = $this->findings($magento, $scanner->iterateFiles());
+        $this->assertEquals([
+            'Hyva CMS added' => [
+                $components => ['WARN' => ["$other (banner)" => "$other (banner)"]],
+                $other => ['WARN' => ["$components (banner)" => "$components (banner)"]],
+            ],
+            'Hyva CMS Include added' => [$source => ['WARN' => ["$other (card)" => "$other (card)"]]],
+        ], $findings);
     }
 
     /**
@@ -803,28 +815,115 @@ class AuditScannerTest extends \PHPUnit\Framework\TestCase
     /** Check eligibility belongs to the validator, including for future file types. */
     public function testStreamsNonEmptyFilesWithoutAnExtensionList(): void
     {
-        mkdir($this->root . '/vendor');
-        file_put_contents($this->root . '/vendor/example.custom', 'declaration');
-        file_put_contents($this->root . '/vendor/no-extension', 'another declaration');
-        touch($this->root . '/vendor/empty.xml');
-        symlink('missing', $this->root . '/vendor/z-broken');
+        mkdir($this->root . '/vendor/example/module', 0700, true);
+        $magento = $this->registeredModule('vendor/example/module/');
+        symlink('missing', $this->root . '/vendor/example/ignored-broken-link');
+        file_put_contents($this->root . '/vendor/example/module/example.custom', 'declaration');
+        file_put_contents($this->root . '/vendor/example/module/no-extension', 'another declaration');
+        touch($this->root . '/vendor/example/module/empty.xml');
+        symlink('missing', $this->root . '/vendor/example/module/z-broken');
 
-        $entries = $this->scanner->iterateFiles();
-        $this->assertSame('vendor/example.custom', $entries->current()->getPath());
+        $entries = $this->scanner($magento)->iterateFiles();
+        $this->assertSame('vendor/example/module/example.custom', $entries->current()->getPath());
         $this->assertSame([], $this->messages);
-        $this->assertSame(['vendor/example.custom', 'vendor/no-extension'], array_map(function ($entry) {
+        $this->assertSame(['vendor/example/module/example.custom', 'vendor/example/module/no-extension'], array_map(function ($entry) {
             return $entry->getPath();
         }, iterator_to_array($entries)));
         $this->assertCount(1, $this->messages);
     }
 
+    /**
+     * Composer 1 lists packages directly. Unregistered package siblings must stay out of the index.
+     *
+     * @testWith ["packages/bundle"]
+     *           ["lib/local/bundle"]
+     */
+    public function testComposerOneLinkKeepsThePatchPathInTheRouteIndex(string $package): void
+    {
+        $fs = new Filesystem();
+        $fs->mkdir("$this->root/vendor/example");
+        $fs->dumpFile("$this->root/vendor/composer/installed.json", '[{"name":"example/bundle"}]');
+        $route = '<routes><route url="/V1/item" method="GET"/></routes>';
+        $fs->dumpFile("$this->root/$package/module/etc/webapi.xml", $route);
+        $fs->dumpFile("$this->root/$package/sample/etc/webapi.xml", $route);
+        symlink("../../$package", "$this->root/vendor/example/bundle");
+        $magento = $this->registeredModule("$package/module/");
+        (new ReflectionMethod(Magento2Instance::class, 'listProjectFiles'))->invoke($magento);
+        (new ReflectionMethod(Magento2Instance::class, 'prepareWebApiRestXmlData'))->invoke($magento);
+        $file = 'vendor/example/bundle/module/etc/webapi.xml';
+        $entry = new Entry($this->root, $file, 'vendor_orig/example/bundle/module/etc/webapi.xml');
+        $this->assertSame([
+            'REST WebAPI added' => [$file => ['INFO' => ['GET /V1/item' => 'GET /V1/item']]],
+        ], $this->findings($magento, [$entry]));
+        $this->assertSame(['GET /V1/item' => [$file]], $magento->getWebApiRestRouteDefinitions());
+    }
+
     /** Register the real directory as Magento does when Composer links a local package. */
     private function linkedModule(): Magento2Instance
     {
-        mkdir($this->root . '/vendor');
-        mkdir($this->root . '/module');
-        symlink('../module', $this->root . '/vendor/example');
-        return $this->registeredModule('module/');
+        $fs = new Filesystem();
+        $fs->mkdir(["$this->root/vendor/example", "$this->root/packages/bundle/module"]);
+        $fs->dumpFile("$this->root/vendor/composer/installed.json", '{"packages":[{"name":"example/bundle"}]}');
+        symlink('../../packages/bundle', "$this->root/vendor/example/bundle");
+        return $this->registeredModule('packages/bundle/module/');
+    }
+
+    /** @return array<string, array{string}> */
+    public function nestedModulePackages(): array
+    {
+        return [
+            'local' => ['app/code/Ampersand/TestVendor'],
+            'registered outside app without an alias' => ['packages/example'],
+        ];
+    }
+
+    /** @dataProvider nestedModulePackages */
+    public function testNestedModuleRegistrationScansOnlyTheRegisteredSubtree(string $package): void
+    {
+        $fs = new Filesystem();
+        $fs->mkdir("$this->root/vendor");
+        $module = "$package/src/module";
+        $fs->dumpFile("$this->root/$package/registration.php", '<?php');
+        $fs->dumpFile("$this->root/$package/src/sample/etc/webapi.xml", '<routes/>');
+        $fs->dumpFile("$this->root/$module/etc/webapi.xml", '<routes/>');
+
+        $files = new InstalledFiles($this->root, null, $this->registeredModule("$module/"));
+        $this->assertSame(["$module/etc/webapi.xml"], iterator_to_array($files->iteratePaths(), false));
+        $this->assertSame(["$module/" => 'Ampersand_TestVendor'], $files->getModulePaths());
+    }
+
+    public function testRegisteredLocalLibraryReportsPreferencesOnceWithoutBecomingAModule(): void
+    {
+        $fs = new Filesystem();
+        $fs->mkdir("$this->root/vendor/example");
+        $library = 'lib/internal/Ampersand/TestVendor';
+        $file = "$library/Model/SomeClass.php";
+        $source = BASE_DIR . '/dev/TestVendorModule/src/module/Model/SomeClass.php';
+        $fs->copy($source, "$this->root/$file");
+        $fs->copy($source, "$this->root/lib/internal/Ampersand/Backup/Model/SomeClass.php");
+        symlink("$this->root/$library", "$this->root/vendor/example/alias");
+        require_once $source;
+        require_once BASE_DIR . '/dev/TestModule/app/code/Ampersand/Test/Model/ThirdPartyClass.php';
+
+        $magento = $this->createMock(Magento2Instance::class);
+        $magento->method('getMagentoRoot')->willReturn($this->root);
+        $magento->method('getListOfPathsToModules')->willReturn([]);
+        $magento->method('getListOfThemeCodesToPaths')->willReturn([]);
+        $magento->method('getListOfThemeDirectories')->willReturn([]);
+        $magento->method('getListOfPathsToLibrarys')->willReturn(["$library/" => 'ampersand/test-vendor']);
+        $magento->method('getAreaConfig')->willReturn([]);
+        $config = $this->getMockBuilder(stdClass::class)->addMethods(['getPreference'])->getMock();
+        $preference = \Ampersand\Test\Model\ThirdPartyClass::class;
+        $config->expects($this->once())->method('getPreference')
+            ->with(\Ampersand\TestVendor\Model\SomeClass::class)->willReturn($preference);
+        $magento->method('getConfig')->willReturn($config);
+
+        $files = new InstalledFiles($this->root, null, $magento);
+        $this->assertSame(
+            ['Preference' => [$file => ['WARN' => [$preference]]]],
+            $this->findings($magento, $files->iterateFiles())
+        );
+        $this->assertSame([], $files->getModulePaths());
     }
 
     /** Use Magento's module lookup with the fixture's registered directory. */
@@ -844,13 +943,13 @@ class AuditScannerTest extends \PHPUnit\Framework\TestCase
         $magento = $this->linkedModule();
         $fs = new Filesystem();
         foreach (['Api/ExampleInterface.php', 'Model/Example.php'] as $file) {
-            $fs->copy(BASE_DIR . '/dev/TestVendorModule/src/module/' . $file, $this->root . '/module/' . $file);
-            require_once $this->root . '/module/' . $file;
+            $fs->copy(BASE_DIR . '/dev/TestVendorModule/src/module/' . $file, $this->root . '/packages/bundle/module/' . $file);
+            require_once $this->root . '/packages/bundle/module/' . $file;
         }
         $config = $this->getMockBuilder(stdClass::class)->addMethods(['getPreference'])->getMock();
         $config->expects($this->exactly(2))->method('getPreference')->willReturn(\Ampersand\TestVendor\Model\Example::class);
         $magento->method('getConfig')->willReturn($config);
-        $this->assertSame([], $this->findings($magento, $this->scanner->iterateFiles()));
+        $this->assertSame([], $this->findings($magento, $this->scanner($magento)->iterateFiles()));
     }
 
     /** Linking just the interface into a registered module must not change which module owns it. */
@@ -870,7 +969,7 @@ class AuditScannerTest extends \PHPUnit\Framework\TestCase
         $config = $this->getMockBuilder(stdClass::class)->addMethods(['getPreference'])->getMock();
         $config->expects($this->exactly(2))->method('getPreference')->willReturn(\Ampersand\TestVendor\Model\ExampleTwo::class);
         $magento->method('getConfig')->willReturn($config);
-        $this->assertSame([], $this->findings($magento, $this->scanner->iterateFiles()));
+        $this->assertSame([], $this->findings($magento, $this->scanner($magento)->iterateFiles()));
     }
 
     /** A theme falling back to the module is different from a theme containing an identical copy. */
@@ -878,7 +977,7 @@ class AuditScannerTest extends \PHPUnit\Framework\TestCase
     {
         $magento = $this->linkedModule();
         $file = 'view/frontend/templates/example.phtml';
-        $source = $this->root . '/module/' . $file;
+        $source = $this->root . '/packages/bundle/module/' . $file;
         $copy = $this->root . '/app/design/frontend/Example/theme/Ampersand_TestVendor/templates/example.phtml';
         $fs = new Filesystem();
         $fs->dumpFile($source, '<p>Example</p>');
@@ -889,24 +988,24 @@ class AuditScannerTest extends \PHPUnit\Framework\TestCase
         $resolver->method('resolve')->willReturnOnConsecutiveCalls(realpath($source), $copy);
         $magento->method('getMinificationResolver')->willReturn($resolver);
         $this->assertSame([
-            'Redundant Override' => ['vendor/example/' . $file => ['WARN' => [$copy]]],
-        ], $this->findings($magento, $this->scanner->iterateFiles()));
+            'Redundant Override' => ['vendor/example/bundle/module/' . $file => ['WARN' => [$copy]]],
+        ], $this->findings($magento, $this->scanner($magento)->iterateFiles()));
     }
 
     /** Magento registers the real module directory, but both reports should keep the vendor path. */
     public function testLinkedModuleWithBrokenExternalAndCyclicPaths(): void
     {
         $magento = $this->linkedModule();
-        mkdir($this->root . '/module/etc');
-        symlink('.', $this->root . '/module/cycle');
-        symlink('missing', $this->root . '/vendor/broken');
-        symlink('..', $this->root . '/module/project');
-        symlink('../..', $this->root . '/vendor/external');
-        $file = 'vendor/example/etc/queue_consumer.xml';
+        mkdir($this->root . '/packages/bundle/module/etc');
+        symlink('.', $this->root . '/packages/bundle/module/cycle');
+        symlink('missing', $this->root . '/packages/bundle/module/broken');
+        symlink('../../..', $this->root . '/packages/bundle/module/project');
+        symlink('../../../..', $this->root . '/packages/bundle/module/external');
+        $file = 'vendor/example/bundle/module/etc/queue_consumer.xml';
         file_put_contents($this->root . '/' . $file, '<config><consumer name="new" queue="new"/></config>');
-        mkdir($this->root . '/vendor_orig/example/etc', 0700, true);
-        file_put_contents($this->root . '/vendor_orig/example/etc/queue_consumer.xml', '<config><consumer name="old" queue="old"/></config>');
-        $entries = iterator_to_array($this->scanner->iterateFiles(), false);
+        mkdir($this->root . '/vendor_orig/example/bundle/module/etc', 0700, true);
+        file_put_contents($this->root . '/vendor_orig/example/bundle/module/etc/queue_consumer.xml', '<config><consumer name="old" queue="old"/></config>');
+        $entries = iterator_to_array($this->scanner($magento)->iterateFiles(), false);
         $this->assertCount(1, $entries);
         $this->assertSame($file, $entries[0]->getPath());
         $this->assertTrue($entries[0]->fileWasAdded());
@@ -918,16 +1017,38 @@ class AuditScannerTest extends \PHPUnit\Framework\TestCase
 
         $added = ['Queue consumer added' => [$file => ['INFO' => ['new' => 'new']]]];
         $this->assertSame($added, $this->findings($magento, $entries));
-        $upgrade = new Entry($this->root, $file, 'vendor_orig/example/etc/queue_consumer.xml');
+        $upgrade = new Entry($this->root, $file, 'vendor_orig/example/bundle/module/etc/queue_consumer.xml');
         $this->assertSame($added + [
             'Queue consumer removed' => [$file => ['INFO' => ['old' => 'old']]],
         ], $this->findings($magento, [$upgrade]));
         $this->assertSame([
-            'Audit skipped vendor/broken (missing or unreadable).',
-            'Audit skipped vendor/example/cycle (directory symlink cycle).',
-            'Audit skipped vendor/example/project (directory symlink cycle).',
-            'Audit skipped vendor/external (outside the project).',
+            'Audit skipped vendor/example/bundle/module/broken (missing or unreadable).',
+            'Audit skipped vendor/example/bundle/module/cycle (directory symlink cycle).',
+            'Audit skipped vendor/example/bundle/module/external (outside the project).',
+            'Audit skipped vendor/example/bundle/module/project (directory symlink cycle).',
         ], $this->messages);
+    }
+
+    public function testExternalVendorDirectoryFailsInsteadOfReturningAnEmptyScan(): void
+    {
+        $project = "$this->root/project";
+        mkdir($project);
+        mkdir("$this->root/project-shared");
+        symlink('../project-shared', "$project/vendor");
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('Cannot scan vendor/: outside the project.');
+        $files = new InstalledFiles($project, null, $this->registeredModule('missing/'));
+        iterator_to_array($files->iteratePaths());
+    }
+
+    public function testVendorLinkInsideProjectStillScansRegisteredModules(): void
+    {
+        $fs = new Filesystem();
+        $fs->dumpFile("$this->root/dependencies/example/module/etc/module.xml", '<config/>');
+        symlink('dependencies', "$this->root/vendor");
+        $files = $this->scanner($this->registeredModule('vendor/example/module/'));
+        $this->assertSame(['vendor/example/module/etc/module.xml'], iterator_to_array($files->iteratePaths(), false));
     }
 
     /** A missing required root must not look like a clean audit. */
@@ -935,6 +1056,6 @@ class AuditScannerTest extends \PHPUnit\Framework\TestCase
     {
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage('Cannot scan vendor/');
-        iterator_to_array($this->scanner->iterateFiles());
+        iterator_to_array($this->scanner($this->registeredModule('missing/'))->iterateFiles());
     }
 }

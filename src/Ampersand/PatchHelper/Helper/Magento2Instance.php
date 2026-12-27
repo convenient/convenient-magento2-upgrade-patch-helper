@@ -174,6 +174,11 @@ class Magento2Instance
 
         $componentRegistrar = $objectManager->get(ComponentRegistrar::class);
         $this->listOfThemeCodesToPaths = $componentRegistrar->getPaths(ComponentRegistrar::THEME);
+        foreach ($componentRegistrar->getPaths(ComponentRegistrar::LIBRARY) as $lib => $libPath) {
+            $libPath = sanitize_filepath($dirList->getRoot(), $libPath) . '/';
+            $this->listOfPathsToLibrarys[$libPath] = $lib;
+        }
+
         $modulePaths = $this->listProjectFiles();
         try {
             $this->prepareDbSchemaXmlData();
@@ -195,11 +200,6 @@ class Magento2Instance
             $this->prepareHyvaCmsData($modulePaths);
         } catch (\Throwable $throwable) {
             $this->bootErrors[] = $throwable;
-        }
-
-        foreach ($componentRegistrar->getPaths(ComponentRegistrar::LIBRARY) as $lib => $libPath) {
-            $libPath = sanitize_filepath($dirList->getRoot(), $libPath) . '/';
-            $this->listOfPathsToLibrarys[$libPath] = $lib;
         }
 
         $this->prepareThemes();
@@ -692,7 +692,7 @@ class Magento2Instance
     /**
      * @return string[]
      */
-    public function getListOfPathsToLibrarys()
+    public function getListOfPathsToLibrarys(): array
     {
         return $this->listOfPathsToLibrarys;
     }

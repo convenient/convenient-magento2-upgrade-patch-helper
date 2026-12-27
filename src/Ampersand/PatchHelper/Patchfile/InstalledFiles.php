@@ -15,6 +15,9 @@ class InstalledFiles
     /** @var array<string, array{path: string, module: string|null}> Indexed by real directory. */
     private $registered = [];
 
+    /** @var array<string, string>|null Composer package links keyed by real directory. */
+    private $composerLinks;
+
     /** @var array<string, true> */
     private $disabledDirectories = [];
 
@@ -27,24 +30,33 @@ class InstalledFiles
     /**
      * @param string $projectDir
      * @param (callable(string): void)|null $report
-     * @param Magento2Instance|null $magento
+     * @param Magento2Instance $magento
      */
-    public function __construct(string $projectDir, ?callable $report, ?Magento2Instance $magento = null)
+    public function __construct(string $projectDir, ?callable $report, Magento2Instance $magento)
     {
         $root = realpath($projectDir);
         if ($root === false || !is_dir($root)) {
             throw new \RuntimeException("Invalid project directory: $projectDir");
         }
+        $vendor = realpath("$root/vendor");
+        if ($vendor === false || !is_dir($vendor) || !is_readable($vendor)) {
+            throw new \RuntimeException('Cannot scan vendor/: missing or unreadable.');
+        }
+        if (!str_starts_with($vendor, $root . '/')) {
+            throw new \RuntimeException('Cannot scan vendor/: outside the project.');
+        }
+
         $this->root = $root;
         $this->report = $report;
-        if ($magento) {
-            $this->disabledDirectories = array_fill_keys(array_filter($magento->getDisabledModules()), true);
-            foreach ($magento->getListOfPathsToModules() as $path => $name) {
-                $this->register("$root/$path", 'app/code/' . str_replace('_', '/', $name), $name);
-            }
-            foreach ($magento->getListOfThemeCodesToPaths() as $id => $path) {
-                $this->register($path, "app/design/$id");
-            }
+        $this->disabledDirectories = array_fill_keys(array_filter($magento->getDisabledModules()), true);
+        foreach ($magento->getListOfPathsToModules() as $path => $name) {
+            $this->register("$root/$path", 'app/code/' . str_replace('_', '/', $name), $name);
+        }
+        foreach (array_keys($magento->getListOfPathsToLibrarys()) as $path) {
+            $this->register("$root/$path");
+        }
+        foreach ($magento->getListOfThemeCodesToPaths() as $id => $path) {
+            $this->register($path, "app/design/$id");
         }
     }
 
@@ -57,17 +69,49 @@ class InstalledFiles
      * @param string|null $module
      * @return void
      */
-    private function register(string $directory, string $localPath, ?string $module = null): void
+    private function register(string $directory, string $localPath = '', ?string $module = null): void
     {
         $resolved = realpath($directory);
-        if (!$resolved) {
+        if (!$resolved || !str_starts_with($resolved, $this->root . '/')) {
             return;
         }
         $path = rtrim(sanitize_filepath($this->root, $directory), '/');
-        if (!preg_match('#^(vendor|app/code|app/design)/#', $path)) {
-            $path = realpath("$this->root/$localPath") === $resolved ? $localPath : '';
+        if (!str_starts_with($path, 'vendor/') && !str_starts_with($path, 'app/')) {
+            $path = $localPath !== '' && realpath("$this->root/$localPath") === $resolved
+                ? $localPath
+                : $this->composerPath($resolved);
         }
         $this->registered[$resolved] = ['path' => $path, 'module' => $module];
+    }
+
+    /**
+     * Composer can link a whole package while Magento registers a directory inside it.
+     * Keep the vendor.patch spelling without scanning unrelated dependencies.
+     */
+    private function composerPath(string $resolved): string
+    {
+        if ($this->composerLinks === null) {
+            $this->composerLinks = [];
+            $file = "$this->root/vendor/composer/installed.json";
+            $installed = is_readable($file) ? json_decode((string)file_get_contents($file), true) : [];
+            // Composer 1 uses a flat list, Composer 2 wraps it in packages.
+            foreach ($installed['packages'] ?? $installed ?? [] as $package) {
+                $name = $package['name'] ?? '';
+                if (!is_string($name) || !preg_match('#^[a-z0-9_-][a-z0-9_.-]*/[a-z0-9_-][a-z0-9_.-]*$#iD', $name)) {
+                    continue;
+                }
+                $link = "$this->root/vendor/$name";
+                if (is_link($link) && ($target = realpath($link))) {
+                    $this->composerLinks[$target] = "vendor/$name";
+                }
+            }
+        }
+        for ($dir = $resolved; $dir !== $this->root; $dir = dirname($dir)) {
+            if (isset($this->composerLinks[$dir])) {
+                return $this->composerLinks[$dir] . substr($resolved, strlen($dir));
+            }
+        }
+        return substr($resolved, strlen($this->root) + 1);
     }
 
     /**
@@ -104,11 +148,13 @@ class InstalledFiles
         // Skip disabled module roots through any symlink before indexing their files.
         $seen = $this->disabledDirectories;
         $ancestors = [$this->root => true];
-        yield from $this->walk('vendor', $ancestors, $seen);
-        foreach (['app/code', 'app/design', 'app/etc/db_schema.xml'] as $path) {
-            if (file_exists("$this->root/$path") || is_link("$this->root/$path")) {
-                yield from $this->walk($path, $ancestors, $seen);
-            }
+        $roots = array_column($this->registered, 'path');
+        if (file_exists("$this->root/app/etc/db_schema.xml") || is_link("$this->root/app/etc/db_schema.xml")) {
+            $roots[] = 'app/etc/db_schema.xml';
+        }
+        sort($roots);
+        foreach ($roots as $path) {
+            yield from $this->walk($path, $ancestors, $seen);
         }
     }
 
@@ -137,10 +183,7 @@ class InstalledFiles
             return;
         }
         $preferred = $this->registered[$resolved]['path'] ?? null;
-        if ($preferred !== null && $preferred !== '' && $path !== $preferred) {
-            return;
-        }
-        if ($preferred === null && preg_match('#^app/(?:code/[^/]+|design/[^/]+/[^/]+)/[^/]+$#', $path)) {
+        if ($preferred !== null && $path !== $preferred) {
             return;
         }
         if (is_dir($resolved)) {
@@ -164,9 +207,6 @@ class InstalledFiles
             }
             return;
         }
-        if ($path === 'vendor') {
-            throw new \RuntimeException('Audit requires vendor/ to be a directory.');
-        }
 
         if (is_file($resolved)) {
             yield $path;
@@ -179,9 +219,6 @@ class InstalledFiles
      */
     private function skip(string $path, string $reason): void
     {
-        if ($path === 'vendor') {
-            throw new \RuntimeException("Cannot scan vendor/: $reason.");
-        }
         if ($this->report) {
             ($this->report)("Audit skipped $path ($reason).");
         }
