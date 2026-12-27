@@ -287,7 +287,6 @@
 | INFO  | System config            | app/code/Ampersand/AuditCustom/etc/adminhtml/labels.xml                                                                      | upgrade_helper_audit/labels/enabled                                                                                                |
 | INFO  | CSP                      | app/design/adminhtml/Ampersand/audit/etc/csp_whitelist.xml                                                                   | img-src/audit-admin                                                                                                                |
 | INFO  | CSP                      | app/design/frontend/Ampersand/audit-parent/etc/csp_whitelist.xml                                                             | img-src/audit-parent                                                                                                               |
-| INFO  | CSP                      | app/design/frontend/Ampersand/theme/etc/csp_whitelist.xml                                                                    | connect-src/functional-theme-csp-host                                                                                              |
 | INFO  | CSP                      | vendor/ampersand/upgrade-patch-helper-test-module/src/module/etc/adminhtml/csp_whitelist.xml                                 | connect-src/functional-admin-csp-host                                                                                              |
 | INFO  | CSP                      | vendor/ampersand/upgrade-patch-helper-test-module/src/module/etc/csp_whitelist.xml                                           | script-src/functional-csp-host                                                                                                     |
 | INFO  | CSP                      | vendor/ampersand/upgrade-patch-helper-test-module/src/theme/etc/csp_whitelist.xml                                            | connect-src/functional-theme-csp-host                                                                                              |
@@ -355,5 +354,5 @@
 | INFO  | System config            | vendor/hyva-themes/magento2-theme-module/src/etc/adminhtml/system.xml                                                        | system/full_page_cache/bfcache                                                                                                     |
 +-------+--------------------------+------------------------------------------------------------------------------------------------------------------------------+------------------------------------------------------------------------------------------------------------------------------------+
 WARN count: 267
-INFO count: 85
+INFO count: 84
 For docs on each check see https://github.com/convenient/convenient-magento2-upgrade-patch-helper/blob/long-overdue-maintenance/docs/CHECKS_AVAILABLE.md
