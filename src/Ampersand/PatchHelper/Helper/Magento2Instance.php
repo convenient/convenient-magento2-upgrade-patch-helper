@@ -8,6 +8,7 @@ use Ampersand\PatchHelper\Helper\Magento2Instance\GraphQlSchemaDefinitions;
 use Ampersand\PatchHelper\Helper\Magento2Instance\HyvaCmsDefinitions;
 use Ampersand\PatchHelper\Helper\Magento2Instance\WebApiRestDefinitions;
 use Ampersand\PatchHelper\Patchfile\InstalledFiles;
+use Ampersand\PatchHelper\Service\ConsoleCommandCompatibility;
 use Magento\Framework\App\Area;
 use Magento\Framework\App\Config\ScopeConfigInterface;
 use Magento\Framework\App\DeploymentConfig;
@@ -116,8 +117,17 @@ class Magento2Instance
     {
         require_once rtrim($path, '/') . '/app/bootstrap.php';
 
-        /** @var \Magento\Framework\App\Bootstrap $bootstrap */
-        $bootstrap = \Magento\Framework\App\Bootstrap::create(BP, $_SERVER);
+        // Uncompiled DI can autoload console commands while checking for plugins.
+        // Symfony 7 rejects commands missing execute(): int even if they never run.
+        $loader = ConsoleCommandCompatibility::register($path);
+        try {
+            $bootstrap = \Magento\Framework\App\Bootstrap::create(BP, $_SERVER);
+        } finally {
+            // Limit the workaround to bootstrap, even if it throws.
+            if ($loader !== null) {
+                spl_autoload_unregister($loader);
+            }
+        }
         $objectManager = $bootstrap->getObjectManager();
         $this->objectManager = $objectManager;
 

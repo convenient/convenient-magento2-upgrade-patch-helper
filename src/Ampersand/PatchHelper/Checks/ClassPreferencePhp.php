@@ -4,6 +4,7 @@ namespace Ampersand\PatchHelper\Checks;
 
 use Ampersand\PatchHelper\Checks;
 use Ampersand\PatchHelper\Exception\VirtualTypeException;
+use Ampersand\PatchHelper\Service\ConsoleCommandCompatibility;
 
 class ClassPreferencePhp extends AbstractCheck
 {
@@ -134,10 +135,10 @@ class ClassPreferencePhp extends AbstractCheck
     private function getFilenameFromPhpClass(string $class)
     {
         try {
-            $refClass = new \ReflectionClass($class);
+            // Reflection points to a deleted temporary copy for patched commands, so use the original path.
+            return ConsoleCommandCompatibility::sourcePath($class);
         } catch (\Exception $e) {
             throw new VirtualTypeException("Could not instantiate $class (virtualType?)");
         }
-        return realpath($refClass->getFileName());
     }
 }
