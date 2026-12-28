@@ -39,7 +39,7 @@ class HyvaCmsDefinitions
         $json = file_get_contents($path);
         $definitions = json_decode((string)$json, true);
         if (json_last_error() !== JSON_ERROR_NONE || !is_array($definitions)) {
-            throw new \RuntimeException(sprintf('Unable to parse %s: %s', $path, json_last_error_msg()));
+            throw new \RuntimeException(sprintf('Unable to parse %s: %s', realpath($path), json_last_error_msg()));
         }
         return $definitions;
     }

@@ -130,10 +130,15 @@ if [[ "${WITH_HYVA:-1}" == "1" ]]; then
 fi
 echo "<span/>"  >> vendor/ampersand/upgrade-patch-helper-test-module/src/module/view/frontend/templates/checkout/something.phtml
 echo "<span/>"  >> vendor/ampersand/upgrade-patch-helper-test-module/src/theme/Magento_Checkout/templates/cart/form.phtml # ensure that third party theme modifications show as expected
+# Remove a whole module and two view files in a module that stays installed.
+rm -r vendor/ampersand/upgrade-patch-helper-test-module/src/removed
+rm vendor/ampersand/upgrade-patch-helper-test-module/src/module/view/frontend/templates/orphan.phtml
+rm vendor/ampersand/upgrade-patch-helper-test-module/src/module/view/frontend/web/js/orphan.js
 rm vendor/ampersand/upgrade-patch-helper-test-module/src/module/Model/ToPreferenceAndDelete.php
 rm vendor/ampersand/upgrade-patch-helper-test-module/src/module/Model/ToPreferenceAndExtendAndDelete.php
 echo '//not-meaningful'  >> vendor/ampersand/upgrade-patch-helper-test-module/src/module/Model/ToPreferenceAndIgnore.php
 echo '//not-meaningful'  >> vendor/ampersand/upgrade-patch-helper-test-module/src/module/Model/ToPluginAndIgnore.php
+cp vendor/ampersand/upgrade-patch-helper-test-module/src/module/Model/InheritedPluginTarget.php.after vendor/ampersand/upgrade-patch-helper-test-module/src/module/Model/InheritedPluginTarget.php
 echo '$b=1;'  >> vendor/ampersand/upgrade-patch-helper-test-module/src/module/Model/SomeClass.php
 echo '$b=1;'  >> vendor/ampersand/upgrade-patch-helper-test-module/src/module/Api/ExampleInterface.php
 echo '$b=1;'  >> vendor/ampersand/upgrade-patch-helper-test-module/src/module/Api/ExampleTwoInterface.php
@@ -146,7 +151,15 @@ cp vendor/ampersand/upgrade-patch-helper-test-module/src/module/etc/db_schema.af
 cp vendor/ampersand/upgrade-patch-helper-test-module/src/module/etc/webapi.after.xml vendor/ampersand/upgrade-patch-helper-test-module/src/module/etc/webapi.xml
 sed -i '0,/<route url="\/V1\/store\/storeViews" method="GET">/s//<route url="\/V1\/store\/storeViews" method="GET" secure="true">/' vendor/magento/module-store/etc/webapi.xml
 cp vendor/ampersand/upgrade-patch-helper-test-module/src/module/etc/schema.after.graphqls vendor/ampersand/upgrade-patch-helper-test-module/src/module/etc/schema.graphqls
+cp vendor/ampersand/upgrade-patch-helper-test-module/src/module/etc/indexer.after.xml vendor/ampersand/upgrade-patch-helper-test-module/src/module/etc/indexer.xml
+cp vendor/ampersand/upgrade-patch-helper-test-module/src/module/etc/queue_consumer.after.xml vendor/ampersand/upgrade-patch-helper-test-module/src/module/etc/queue_consumer.xml
 sed -i '0,/storeConfig : StoreConfig /s//storeConfig : StoreConfig! /' vendor/magento/module-store-graph-ql/etc/schema.graphqls
+cat >> vendor/magento/module-store-graph-ql/etc/schema.graphqls <<'GRAPHQL'
+
+extend type CustomerToken {
+    upgradeHelperExtensionTarget: String
+}
+GRAPHQL
 sed -i '0,/): CustomerToken @resolver/s//): CustomerToken! @resolver/' vendor/magento/module-customer-graph-ql/etc/schema.graphqls
 if [[ "${WITH_HYVA:-1}" == "1" ]]; then
   cp vendor/hyva-themes/upgrade-patch-helper-test-cms/src/module/etc/hyva_cms/components.after.json vendor/hyva-themes/upgrade-patch-helper-test-cms/src/module/etc/hyva_cms/components.json
@@ -157,6 +170,8 @@ cp vendor/ampersand/upgrade-patch-helper-test-module/src/module/etc/adminhtml/sy
 
 if [[ "$MAGE_TO" == 2.4* ]]; then
   sed -i 's|https://before.functional-csp.example|https://after.functional-csp.example|' vendor/ampersand/upgrade-patch-helper-test-module/src/module/etc/csp_whitelist.xml
+  cp vendor/ampersand/upgrade-patch-helper-test-module/src/module/etc/adminhtml/csp_whitelist.after.xml vendor/ampersand/upgrade-patch-helper-test-module/src/module/etc/adminhtml/csp_whitelist.xml
+  cp vendor/ampersand/upgrade-patch-helper-test-module/src/theme/etc/csp_whitelist.after.xml vendor/ampersand/upgrade-patch-helper-test-module/src/theme/etc/csp_whitelist.xml
 fi
 
 if [[ "$MAGE_TO" == 2.3* ]]; then

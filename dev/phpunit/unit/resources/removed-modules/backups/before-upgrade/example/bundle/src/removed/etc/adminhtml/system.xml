@@ -1,0 +1,9 @@
+<config>
+    <system>
+        <section id="example">
+            <group id="removed">
+                <field id="enabled" type="select"/>
+            </group>
+        </section>
+    </system>
+</config>

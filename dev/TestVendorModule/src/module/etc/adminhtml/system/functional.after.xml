@@ -10,4 +10,7 @@
             <label>Changed field</label>
         </field>
     </group>
+    <group id="conditional">
+        <depends><field id="upgrade_helper/system_config/added">1</field></depends>
+    </group>
 </include>

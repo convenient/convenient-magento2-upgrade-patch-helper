@@ -29,19 +29,20 @@ class WebTemplateHtml extends AbstractCheck
         /**
          * @link https://github.com/AmpersandHQ/ampersand-magento2-upgrade-patch-helper/issues/1#issuecomment-444599616
          */
-        $templatePart = ltrim(preg_replace('#^.+/web/templates?/#i', '', $file), '/');
+        // Magento's RulePool also checks <module>/web/i18n/<locale> before <module>/web.
+        $templatePath = '/web/(?:i18n/[^/]+/)?templates?/';
+        if (!preg_match('#' . $templatePath . '(.+)$#', $file, $matches)) {
+            return;
+        }
+        $pattern = '#/' . preg_quote($module, '#') . $templatePath . preg_quote($matches[1], '#') . '$#';
 
         $potentialOverrides = array_filter(
             $this->m2->getListOfHtmlFiles(),
-            function ($potentialFilePath) use ($module, $templatePart) {
+            function ($potentialFilePath) use ($pattern) {
                 $validFile = true;
 
-                if (!str_ends_with($potentialFilePath, $templatePart)) {
-                    // This is not the same file name as our layout file
-                    $validFile = false;
-                }
-                if (!str_contains($potentialFilePath, $module)) {
-                    // This file path does not contain the module name, so not an override
+                if (!preg_match($pattern, $potentialFilePath)) {
+                    // Match the module and web template path so same-named email templates are excluded.
                     $validFile = false;
                 }
                 if (str_contains($potentialFilePath, 'vendor/magento/')) {

@@ -65,8 +65,8 @@ class WebTemplateHtmlTest extends \PHPUnit\Framework\TestCase
 
         $entry = $entries[0];
 
-        $appCodeGetter = new GetAppCodePathFromVendorPath($this->m2, $entry);
-        $appCodeFilePath = $appCodeGetter->getAppCodePathFromVendorPath();
+        $appCodeGetter = new GetAppCodePathFromVendorPath($this->m2);
+        $appCodeFilePath = $appCodeGetter->getAppCodePathFromVendorPath($entry);
         $this->assertEquals(
             'app/code/Magento/Ui/view/base/web/templates/grid/change_to_match.html',
             $appCodeFilePath
@@ -116,8 +116,8 @@ class WebTemplateHtmlTest extends \PHPUnit\Framework\TestCase
 
         $entry = $entries[1];
 
-        $appCodeGetter = new GetAppCodePathFromVendorPath($this->m2, $entry);
-        $appCodeFilePath = $appCodeGetter->getAppCodePathFromVendorPath();
+        $appCodeGetter = new GetAppCodePathFromVendorPath($this->m2);
+        $appCodeFilePath = $appCodeGetter->getAppCodePathFromVendorPath($entry);
         $this->assertEquals(
             'app/code/Magento/Ui/view/base/web/templates/grid/masonry.html',
             $appCodeFilePath
@@ -165,8 +165,8 @@ class WebTemplateHtmlTest extends \PHPUnit\Framework\TestCase
 
         $entry = $entries[2];
 
-        $appCodeGetter = new GetAppCodePathFromVendorPath($this->m2, $entry);
-        $appCodeFilePath = $appCodeGetter->getAppCodePathFromVendorPath();
+        $appCodeGetter = new GetAppCodePathFromVendorPath($this->m2);
+        $appCodeFilePath = $appCodeGetter->getAppCodePathFromVendorPath($entry);
         $this->assertEquals(
             'app/code/Magento/Ui/view/base/web/templates/grid/some_noop_change.html',
             $appCodeFilePath
@@ -212,8 +212,8 @@ class WebTemplateHtmlTest extends \PHPUnit\Framework\TestCase
 
         $entry = $entries[3];
 
-        $appCodeGetter = new GetAppCodePathFromVendorPath($this->m2, $entry);
-        $appCodeFilePath = $appCodeGetter->getAppCodePathFromVendorPath();
+        $appCodeGetter = new GetAppCodePathFromVendorPath($this->m2);
+        $appCodeFilePath = $appCodeGetter->getAppCodePathFromVendorPath($entry);
         $this->assertEquals(
             'app/code/Magento/Ui/view/base/web/templates/grid/knockout.html',
             $appCodeFilePath

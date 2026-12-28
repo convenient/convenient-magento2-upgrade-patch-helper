@@ -5,6 +5,9 @@
             <group id="added_group">
                 <field id="added_field" type="text"><label>Added field</label></field>
             </group>
+            <group id="conditional">
+                <depends><field id="added_section/added_group/added_field">1</field></depends>
+            </group>
         </section>
     </system>
 </config>

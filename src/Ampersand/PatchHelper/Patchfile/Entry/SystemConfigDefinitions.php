@@ -19,11 +19,20 @@ class SystemConfigDefinitions
     /** @var array<string, array<string, string|null>> */
     private $moduleRoots = [];
 
+    /** @var string[] */
+    private $diagnostics = [];
+
     public function __construct(string $directory, string $newFilePath, string $originalFilePath)
     {
         $this->directory = $directory;
         $this->newFilePath = $newFilePath;
         $this->originalFilePath = $originalFilePath;
+    }
+
+    /** @return string[] */
+    public function getDiagnostics(): array
+    {
+        return $this->diagnostics;
     }
 
     /**
@@ -85,7 +94,7 @@ class SystemConfigDefinitions
     private function getDefinitionData(string $file, array &$xmlCache)
     {
         $empty = ['definitions' => [], 'includes' => [], 'moduleRoot' => '', 'sideRoot' => ''];
-        if (!$this->isSystemConfigFilePath($file)) {
+        if (!self::isSystemConfigFilePath($file)) {
             return $empty;
         }
 
@@ -114,7 +123,17 @@ class SystemConfigDefinitions
             if (!is_file($mainFile)) {
                 return $empty;
             }
+            // Skip menu.xml, di.xml and other admin XML before walking the module's includes.
+            try {
+                if ($this->loadXmlFile($targetFile, $xmlCache)->getName() !== 'include') {
+                    return $empty;
+                }
+            } catch (\InvalidArgumentException $error) {
+                // Only report malformed XML if the lookup below confirms it is referenced.
+                $parseError = $error;
+            }
             $contexts = [];
+            $diagnostics = [];
             $this->findFileContexts(
                 $this->loadXmlFile($mainFile, $xmlCache),
                 $targetFile,
@@ -123,12 +142,18 @@ class SystemConfigDefinitions
                 [],
                 [$mainFile],
                 $contexts,
+                $diagnostics,
                 $xmlCache
             );
-        }
-
-        if ($contexts === []) {
-            return $empty;
+            if ($contexts === []) {
+                return $empty;
+            }
+            if (isset($parseError)) {
+                throw $parseError;
+            }
+            foreach ($diagnostics as $message) {
+                $this->diagnostics[] = $file . ': ' . $message;
+            }
         }
 
         $contexts = array_values(array_map('unserialize', array_unique(array_map('serialize', $contexts))));
@@ -158,16 +183,17 @@ class SystemConfigDefinitions
         ];
     }
 
-    private function isSystemConfigFilePath(string $file): bool
+    public static function isSystemConfigFilePath(string $file): bool
     {
-        return str_ends_with($file, '/etc/adminhtml/system.xml')
-            || (str_contains($file, '/etc/adminhtml/system/') && str_ends_with($file, '.xml'));
+        // Mollie_Payment::methods.xml includes methods/applepay.xml outside the usual system/ directory.
+        return str_contains($file, '/etc/adminhtml/') && str_ends_with($file, '.xml');
     }
 
     /**
      * @param string[] $path
      * @param string[] $stack
      * @param array<int, string[]> $contexts
+     * @param string[] $diagnostics
      * @param array<string, \SimpleXMLElement> $xmlCache
      * @return void
      */
@@ -179,24 +205,36 @@ class SystemConfigDefinitions
         array $path,
         array $stack,
         array &$contexts,
+        array &$diagnostics,
         array &$xmlCache
     ) {
         foreach ($node->children() as $child) {
             $childName = $child->getName();
             if ($childName === 'include' && isset($child['path'])) {
-                $includedFile = $this->resolveInclude((string)$child['path'], $moduleRoot, $sideRoot, true);
-                if ($includedFile === $targetFile) {
-                    $contexts[] = $path;
+                try {
+                    $includedFile = $this->resolveInclude((string)$child['path'], $moduleRoot, $sideRoot, true);
+                    $this->assertIncludeIsNotCircular($includedFile, $stack);
+                    if ($includedFile === $targetFile) {
+                        $contexts[] = $path;
+                    }
+                    $includedXml = $this->loadXmlFile($includedFile, $xmlCache);
+                } catch (\InvalidArgumentException $error) {
+                    // A broken sibling must not stop the search. Keep errors in the target's own includes fatal.
+                    if (in_array($targetFile, $stack, true)) {
+                        throw $error;
+                    }
+                    $diagnostics[] = $error->getMessage();
+                    continue;
                 }
-                $this->assertIncludeIsNotCircular($includedFile, $stack);
                 $this->findFileContexts(
-                    $this->loadXmlFile($includedFile, $xmlCache),
+                    $includedXml,
                     $targetFile,
                     $this->getModuleRoot($includedFile),
                     $sideRoot,
                     $path,
                     array_merge($stack, [$includedFile]),
                     $contexts,
+                    $diagnostics,
                     $xmlCache
                 );
                 continue;
@@ -215,6 +253,7 @@ class SystemConfigDefinitions
                     $childPath,
                     $stack,
                     $contexts,
+                    $diagnostics,
                     $xmlCache
                 );
             }
@@ -242,6 +281,10 @@ class SystemConfigDefinitions
     ) {
         foreach ($node->children() as $child) {
             $childName = $child->getName();
+            if ($childName === 'depends') {
+                // A group's <depends><field> references an existing setting.
+                continue;
+            }
             if ($childName === 'field') {
                 $field = json_decode(json_encode((array)$child), true);
                 if (!is_array($field) || !isset($field['@attributes']['id'])) {

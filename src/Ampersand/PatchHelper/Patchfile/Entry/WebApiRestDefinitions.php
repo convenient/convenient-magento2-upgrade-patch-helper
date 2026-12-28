@@ -48,7 +48,7 @@ class WebApiRestDefinitions
                         trim($error->message)
                     );
                 }
-                throw new \InvalidArgumentException($message);
+                throw new \InvalidArgumentException("$message in $filepath");
             }
             $definitions = [];
             foreach ($xml->route as $index => $route) {

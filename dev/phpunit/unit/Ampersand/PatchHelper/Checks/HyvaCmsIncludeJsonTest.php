@@ -13,10 +13,13 @@ class HyvaCmsIncludeJsonTest extends \PHPUnit\Framework\TestCase
         $warnings = $infos = $ignored = [];
         $m2 = $this->getMockBuilder(Magento2Instance::class)->disableOriginalConstructor()->getMock();
         $m2->method('getHyvaCmsComponentDefinitions')->willReturn([$this->component()]);
-        $m2->method('getHyvaCmsIncludePaths')->willReturn(['Source_Module::etc/hyva_cms/fields.json' => 'vendor/hyva-themes/source/etc/hyva_cms/fields.json']);
+        $m2->expects($this->once())->method('getHyvaCmsIncludePaths')->willReturn([
+            'Source_Module::etc/hyva_cms/fields.json' => 'vendor/hyva-themes/source/etc/hyva_cms/fields.json',
+        ]);
         $m2->method('getHyvaCmsFragments')->willReturn([]);
         $entry = new Entry($this->resources, 'vendor/hyva-themes/source/etc/hyva_cms/fields.json', 'vendor_orig/hyva-themes/source/etc/hyva_cms/fields.json');
         $check = new HyvaCmsIncludeJson($m2, $entry, '', $warnings, $infos, $ignored);
+        $this->assertTrue($check->canCheck());
         $check->check();
         $value = 'app/code/Example/Theme/etc/hyva_cms/components.json (example_card)';
         $this->assertSame([

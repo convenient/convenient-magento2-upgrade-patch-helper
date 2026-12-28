@@ -1,0 +1,21 @@
+<?xml version="1.0"?>
+<config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="urn:magento:framework-message-queue:etc/consumer.xsd">
+    <consumer
+        name="SomeNewConsumer"
+        queue="codegenerator"
+        handler="Magento\SalesRule\Model\Coupon\Consumer::process" />
+    <consumer
+        name="sales.rule.update.coupon.usage"
+        queue="sales.rule.update.coupon.usage"
+        maxMessages="2000"
+        handler="Magento\SalesRule\Model\CouponUsageConsumer::process" />
+    <consumer name="batchProcessor" queue="batch" maxMessages="1000" />
+    <consumer
+        name="sales.rule.quote.trigger.recollect"
+        queue="sales.rule.quote.trigger.recollect"
+        handler="Magento\SalesRule\Model\Queue\Consumer\RuleQuoteRecollectTotals::process" />
+    <consumer
+        queue='unchanged'
+        name='unchanged' />
+</config>

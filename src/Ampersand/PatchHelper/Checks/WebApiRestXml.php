@@ -81,8 +81,8 @@ class WebApiRestXml extends AbstractCheck
                 }
             }
             unset($webApiRestType, $identity, $contributingFiles, $otherFiles, $otherFile);
-        } catch (\Throwable $throwable) {
-            throw new \InvalidArgumentException('etc/webapi.xml not parseable: ' . $throwable->getMessage());
+        } catch (\Throwable $e) {
+            throw new \InvalidArgumentException('etc/webapi.xml not parseable: ' . $e->getMessage(), 0, $e);
         }
     }
 }

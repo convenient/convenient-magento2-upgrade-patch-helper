@@ -1,0 +1,4 @@
+<config>
+    <indexer id="upgrade_helper_indexer_changed"><title>Previous title</title></indexer>
+    <indexer id="upgrade_helper_indexer_removed"/>
+</config>

@@ -1,0 +1,7 @@
+<config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+    <indexer id="one" class="Example\Indexer\Action">
+        <dependencies><indexer id="two"/><indexer id="three"/></dependencies>
+    </indexer>
+    <indexer id="two"><fieldset name="main"><field name="value" xsi:type="searchable"/></fieldset></indexer>
+    <indexer id="three"><dependencies><indexer id="two"/></dependencies></indexer>
+</config>

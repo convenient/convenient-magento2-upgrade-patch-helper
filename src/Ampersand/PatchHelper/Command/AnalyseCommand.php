@@ -4,7 +4,6 @@ namespace Ampersand\PatchHelper\Command;
 
 use Ampersand\PatchHelper\Checks;
 use Ampersand\PatchHelper\Exception\PluginDetectionException;
-use Ampersand\PatchHelper\Exception\VirtualTypeException;
 use Ampersand\PatchHelper\Helper;
 use Ampersand\PatchHelper\Helper\PatchOverrideValidator as Validator;
 use Ampersand\PatchHelper\Patchfile;
@@ -99,11 +98,18 @@ class AnalyseCommand extends Command
         }
 
         $magento2 = new Helper\Magento2Instance($projectDir);
+        // A malformed file can fail both during Magento boot and when reading its patch entry.
+        $reported = [];
         foreach ($magento2->getBootErrors() as $bootError) {
+            $message = $bootError->getMessage();
+            if (isset($reported[$message])) {
+                continue;
+            }
+            $reported[$message] = true;
             $errOutput->writeln(
                 sprintf(
                     '<error>Magento boot error, could not handle files: %s %s</error>',
-                    $bootError->getMessage(),
+                    $message,
                     PHP_EOL . $bootError->getTraceAsString() . PHP_EOL
                 )
             );
@@ -116,13 +122,15 @@ class AnalyseCommand extends Command
         $threeWayDiff = [];
         $summaryOutputData = [];
         $patchFilesToOutput = [];
-        $patchFiles = $patchFile->getFiles();
-        if (empty($patchFiles)) {
+        // Stream entries to avoid loading the full vendor diff into memory up front.
+        $patchFiles = $patchFile->iterateFiles();
+        if (!$patchFiles->valid()) {
             $errOutput->writeln(
                 "<error>The patch file could not be parsed, check it's generated with diff -urN</error>"
             );
             return 1;
         }
+        $pathResolver = new GetAppCodePathFromVendorPath($magento2);
         foreach ($patchFiles as $patchFile) {
             $file = $patchFile->getPath();
             if ($filter && !(is_string($filter) && str_contains($file, $filter))) {
@@ -132,7 +140,7 @@ class AnalyseCommand extends Command
                 $patchOverrideValidator = new Validator(
                     $magento2,
                     $patchFile,
-                    (new GetAppCodePathFromVendorPath($magento2, $patchFile))->getAppCodePathFromVendorPath(),
+                    $pathResolver->getAppCodePathFromVendorPath($patchFile),
                     $vendorNamespaces
                 );
                 if (!$patchOverrideValidator->canValidate()) {
@@ -142,6 +150,18 @@ class AnalyseCommand extends Command
                 $output->writeln("<info>Validating $file</info>", Output::VERBOSITY_VERBOSE);
 
                 $patchOverrideValidator->validate();
+                foreach ($patchFile->getNotices() as $notice) {
+                    $output->writeln("<error>Could not understand $file: $notice</error>", Output::VERBOSITY_VERBOSE);
+                }
+                foreach ($patchFile->getDiagnostics() as $diagnostic) {
+                    if ($input->getOption('php-strict-errors')) {
+                        throw new \RuntimeException($diagnostic);
+                    }
+                    if (!isset($reported[$diagnostic])) {
+                        $reported[$diagnostic] = true;
+                        $errOutput->writeln($diagnostic, Output::OUTPUT_RAW);
+                    }
+                }
                 if ($patchOverrideValidator->hasWarnings()) {
                     $patchFilesToOutput[$file] = $patchFile;
                 }
@@ -198,11 +218,6 @@ class AnalyseCommand extends Command
                 if ($input->getOption('phpstorm-threeway-diff-commands')) {
                     $threeWayDiff = array_merge($threeWayDiff, $patchOverrideValidator->getThreeWayDiffData());
                 }
-            } catch (VirtualTypeException $e) {
-                $output->writeln(
-                    "<error>Could not understand $file: {$e->getMessage()}</error>",
-                    Output::VERBOSITY_VERBOSE
-                );
             } catch (\InvalidArgumentException $e) {
                 if ($input->getOption('php-strict-errors')) {
                     throw $e;

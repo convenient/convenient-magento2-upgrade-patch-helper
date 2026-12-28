@@ -1,0 +1,4 @@
+extend type StoreConfig {
+    featureStatus: String!
+    newField: String
+}

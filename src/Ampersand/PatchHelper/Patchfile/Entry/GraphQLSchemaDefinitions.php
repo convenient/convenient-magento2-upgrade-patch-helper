@@ -34,6 +34,41 @@ class GraphQLSchemaDefinitions
      */
     public function getDefinitionsFromFilepath(string $filepath)
     {
+        $typeDeclarations = $this->getTypeDeclarations($filepath);
+        $typeContracts = [];
+        foreach ($typeDeclarations as $typeName => $typeDeclaration) {
+            $typeContracts[$typeName] = $this->getTypeContract($typeDeclaration);
+        }
+
+        $definitions = [];
+        foreach ($this->getFields($typeDeclarations) as $label => [$typeName, $field]) {
+            $contract = $typeContracts[$typeName]['fields'][$field->name->value];
+            if (!str_starts_with($label, 'Type ')) {
+                $contract = [
+                    'field' => $contract,
+                    'reachableTypes' => $this->getReachableTypeContracts($field, $typeDeclarations, $typeContracts)
+                ];
+            }
+            $definitions[$label] = ['label' => $label, 'value' => md5(serialize($contract))];
+        }
+        ksort($definitions);
+        return $definitions;
+    }
+
+    /** @return string[] */
+    public function getFieldNamesFromFilepath(string $filepath): array
+    {
+        // The contributor index only needs names, not contracts or reachable types.
+        $names = [];
+        foreach ($this->getFields($this->getTypeDeclarations($filepath), true) as $label => $field) {
+            $names[] = $label;
+        }
+        return $names;
+    }
+
+    /** @return array<string, object> */
+    private function getTypeDeclarations(string $filepath): array
+    {
         if (pathinfo($filepath, PATHINFO_BASENAME) !== 'schema.graphqls') {
             return [];
         }
@@ -48,8 +83,11 @@ class GraphQLSchemaDefinitions
         }
 
         try {
-            $schema = $this->convertInterfacesToAnnotations((string)file_get_contents($filepath));
-            $document = Parser::parse($this->addPlaceholdersToEmptyTypes($schema));
+            $schema = $this->addPlaceholdersToEmptyTypes((string)file_get_contents($filepath));
+            // Allow Magento's comma-separated syntax alongside standard GraphQL.
+            // Magento_CatalogGraphQl: type CategoryTree implements CategoryInterface, RoutableInterface
+            // Standard GraphQL:       type CategoryTree implements CategoryInterface & RoutableInterface
+            $document = Parser::parse($schema, ['allowLegacySDLImplementsInterfaces' => true]);
         } catch (\Throwable $throwable) {
             throw new \RuntimeException(
                 sprintf('Unable to parse %s: %s', $filepath, $throwable->getMessage())
@@ -68,42 +106,30 @@ class GraphQLSchemaDefinitions
             $typeDeclarations[$this->getTypeDeclarationName($definition)] = $definition;
         }
 
-        $typeContracts = [];
-        foreach ($typeDeclarations as $typeName => $typeDeclaration) {
-            $typeContracts[$typeName] = $this->getTypeContract($typeDeclaration);
-        }
+        return $typeDeclarations;
+    }
 
-        $definitions = [];
-        foreach (['Query', 'Mutation'] as $rootType) {
-            if (!isset($typeDeclarations[$rootType])) {
+    /**
+     * Ordinary object fields can overlap extensions, but only extensions generate new INFO rows.
+     * @param array<string, object> $typeDeclarations
+     * @return \Generator<string, array{string, \GraphQL\Language\AST\FieldDefinitionNode}>
+     */
+    private function getFields(array $typeDeclarations, bool $includeBaseTypes = false): \Generator
+    {
+        foreach ($typeDeclarations as $typeName => $declaration) {
+            $root = $typeName === 'Query' || $typeName === 'Mutation';
+            $extension = $declaration instanceof \GraphQL\Language\AST\ObjectTypeExtensionNode;
+            $base = $declaration instanceof \GraphQL\Language\AST\ObjectTypeDefinitionNode;
+            if (!$extension && !($base && ($root || $includeBaseTypes))) {
                 continue;
             }
-
-            $rootDeclaration = $typeDeclarations[$rootType];
-            if (
-                !($rootDeclaration instanceof \GraphQL\Language\AST\ObjectTypeDefinitionNode)
-                && !($rootDeclaration instanceof \GraphQL\Language\AST\ObjectTypeExtensionNode)
-            ) {
-                continue;
-            }
-
-            foreach ($rootDeclaration->fields as $field) {
-                if ($field->name->value === self::PLACEHOLDER_FIELD) {
-                    continue;
+            $prefix = $root ? "$typeName " : "Type $typeName.";
+            foreach ($declaration->fields as $field) {
+                if ($field->name->value !== self::PLACEHOLDER_FIELD) {
+                    yield $prefix . $field->name->value => [$typeName, $field];
                 }
-                $label = $rootType . ' ' . $field->name->value;
-                $definitions[$label] = [
-                    'label' => $label,
-                    'value' => md5(serialize([
-                        'field' => $this->getFieldContract($field),
-                        'reachableTypes' => $this->getReachableTypeContracts($field, $typeDeclarations, $typeContracts)
-                    ]))
-                ];
             }
         }
-
-        ksort($definitions);
-        return $definitions;
     }
 
     /**
@@ -297,9 +323,7 @@ class GraphQLSchemaDefinitions
     }
 
     /**
-     * Magento converts source `implements` clauses into an @implements
-     * directive before parsing. Mirror ImplementsReader so the local type graph
-     * continues to reach interface declarations after that normalization.
+     * Also follow explicit @implements directives recognised by Magento's ImplementsReader.
      *
      * @param object $definition
      * @return string[]
@@ -476,44 +500,6 @@ class GraphQLSchemaDefinitions
             return ['type' => $type, 'value' => $fields];
         }
         return ['type' => $type, 'value' => $value->value];
-    }
-
-    /**
-     * Magento accepts comma-separated interface lists and normalizes them before
-     * passing SDL to the GraphQL parser.
-     *
-     * @param string $schema
-     * @return string
-     */
-    private function convertInterfacesToAnnotations(string $schema): string
-    {
-        $typeName = '([_A-Za-z][_0-9A-Za-z]+)';
-        $space = '([\\s\\t\\n\\r]+)';
-        $optionalSpace = '[\\s\\t\\n\\r]*';
-        $implementsPattern = "/{$space}implements{$space}{$typeName}"
-            . "(,{$optionalSpace}|({$optionalSpace}&{$optionalSpace})?{$typeName})*/im";
-        preg_match_all(
-            $implementsPattern,
-            $schema,
-            $matches
-        );
-
-        foreach (array_unique($matches[0]) as $implements) {
-            $declarations = preg_replace("/{$space}implements{$space}/m", '', $implements);
-            preg_match_all("/{$typeName}+/im", (string)$declarations, $names);
-            if (empty($names[0])) {
-                continue;
-            }
-            $interfaces = array_map(function (string $name): string {
-                return '"' . $name . '"';
-            }, $names[0]);
-            $schema = str_replace(
-                $implements,
-                ' @implements(interfaces: [' . implode(', ', $interfaces) . ']) ',
-                $schema
-            );
-        }
-        return $schema;
     }
 
     /**

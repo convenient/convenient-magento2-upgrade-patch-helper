@@ -30,7 +30,7 @@ class HyvaCmsComponentsJson extends AbstractCheck
                 }
             }
         } catch (\Throwable $e) {
-            throw new \InvalidArgumentException('Hyva CMS components.json not parseable: ' . $e->getMessage());
+            throw new \InvalidArgumentException('Hyva CMS components.json not parseable: ' . $e->getMessage(), 0, $e);
         }
     }
 

@@ -1,0 +1,5 @@
+<include>
+    <group id="methods">
+        <include path="Vendor_Includes::methods/applepay.xml"/>
+    </group>
+</include>

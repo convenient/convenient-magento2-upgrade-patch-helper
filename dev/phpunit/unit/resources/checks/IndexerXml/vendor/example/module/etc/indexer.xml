@@ -1,0 +1,5 @@
+<config>
+    <indexer id="upgrade_helper_indexer_changed"><title>Current title</title></indexer>
+    <indexer id="upgrade_helper_indexer_added"/>
+    <indexer id="123"/>
+</config>

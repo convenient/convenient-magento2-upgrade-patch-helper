@@ -2,10 +2,20 @@ type Query {
     products: Products
 }
 
-type Products implements ProductInterface {
+type ShortProduct implements ProductInterface {
+    sku: String!
+}
+
+type Products implements ProductInterface, ProductDetails {
     items: [String]
+    sku: String!
+    description: String
 }
 
 interface ProductInterface {
     sku: String!
+}
+
+interface ProductDetails {
+    description: String
 }

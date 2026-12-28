@@ -147,6 +147,18 @@ class SystemConfigXmlTest extends \PHPUnit\Framework\TestCase
         );
     }
 
+    public function testMollieStyleIncludesOutsideTheSystemDirectory(): void
+    {
+        $path = 'vendor/magento/module-includes/etc/adminhtml/';
+        $methods = new Entry($this->testResourcesDir, $path . 'methods.xml', '');
+        $this->assertSame([], $this->checkEntry($methods));
+
+        $entry = new Entry($this->testResourcesDir, $path . 'methods/applepay.xml', '');
+        $this->assertSame([
+            'System config added' => ['included/methods/applepay/active' => 'included/methods/applepay/active'],
+        ], $this->checkEntry($entry));
+    }
+
     public function testNestedIncludesPreserveTheContainingGroupPath()
     {
         $entry = new Entry(
@@ -280,6 +292,40 @@ class SystemConfigXmlTest extends \PHPUnit\Framework\TestCase
             $this->assertMatchesRegularExpression('/line [0-9]+, column [0-9]+:/', $exception->getMessage());
             $this->assertStringContainsString('Opening and ending tag mismatch', $exception->getMessage());
         }
+    }
+
+    public function testUnrelatedAdminXmlSkipsBrokenSystemIncludes(): void
+    {
+        $entry = new Entry($this->testResourcesDir, 'vendor/magento/module-cycle/etc/adminhtml/menu.xml', '');
+        $this->assertSame([], $this->checkEntry($entry));
+        $this->assertSame([], $entry->getDiagnostics());
+    }
+
+    public function testBrokenIncludesDoNotHideASiblingFragment(): void
+    {
+        $entry = new Entry($this->testResourcesDir, 'vendor/magento/module-cycle/etc/adminhtml/fields.xml', '');
+        $this->assertSame([
+            'System config added' => ['cycle/general/enabled' => 'cycle/general/enabled'],
+        ], $this->checkEntry($entry));
+        $this->assertCount(2, $entry->getDiagnostics());
+        $this->assertStringContainsString('Circular system include detected', $entry->getDiagnostics()[0]);
+        $this->assertSame(
+            $entry->getPath() . ': Included system configuration file not found: Vendor_Cycle::missing.xml',
+            $entry->getDiagnostics()[1]
+        );
+    }
+
+    public function testRemovedModuleFragmentReportsDiagnosticsAgainstTheOriginalFile(): void
+    {
+        $path = 'magento/module-cycle/etc/adminhtml/fields.xml';
+        $entry = new Entry($this->testResourcesDir, 'vendor_new/' . $path, 'vendor/' . $path);
+        $this->assertSame([
+            'System config removed' => ['cycle/general/enabled' => 'cycle/general/enabled'],
+        ], $this->checkEntry($entry));
+        $this->assertContains(
+            $entry->getOriginalPath() . ': Included system configuration file not found: Vendor_Cycle::missing.xml',
+            $entry->getDiagnostics()
+        );
     }
 
     public function testCircularIncludeHasContextualError()

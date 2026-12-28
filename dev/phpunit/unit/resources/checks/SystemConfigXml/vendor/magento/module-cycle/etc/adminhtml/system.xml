@@ -1,2 +1,6 @@
 <?xml version="1.0"?>
-<config><system><section id="cycle"><include path="Vendor_Cycle::system/a.xml"/></section></system></config>
+<config><system><section id="cycle">
+    <include path="Vendor_Cycle::system/a.xml"/>
+    <include path="Vendor_Cycle::missing.xml"/>
+    <include path="Vendor_Cycle::fields.xml"/>
+</section></system></config>

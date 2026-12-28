@@ -1,0 +1,7 @@
+<csp_whitelist>
+    <policies>
+        <policy id="script-src">
+            <values><value id="example" type="host">https://example.org</value></values>
+        </policy>
+    </policies>
+</csp_whitelist>

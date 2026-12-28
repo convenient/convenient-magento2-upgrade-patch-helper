@@ -1,0 +1,9 @@
+<?php
+namespace Ampersand\TestVendor\Model;
+
+/**
+ * The plugin on superCool() is declared only on the parent in Ampersand_Test's di.xml.
+ */
+class InheritedPluginTarget extends ToPluginAndIgnore
+{
+}

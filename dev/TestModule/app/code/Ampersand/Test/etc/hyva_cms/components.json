@@ -1,4 +1,10 @@
 {
+  "removed_module_card": {
+    "label": "Removed module card",
+    "content": {
+      "includes": "Ampersand_Removed::etc/hyva_cms/fields.json"
+    }
+  },
   "category_intro": {
     "label": "Custom category introduction",
     "content": {

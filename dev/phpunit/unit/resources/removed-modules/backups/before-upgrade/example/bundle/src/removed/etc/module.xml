@@ -1,0 +1,5 @@
+<config>
+    <module name="Example_Removed">
+        <sequence><module name="Example_Parent"/></sequence>
+    </module>
+</config>
