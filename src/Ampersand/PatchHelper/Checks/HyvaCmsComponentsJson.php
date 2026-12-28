@@ -8,8 +8,8 @@ class HyvaCmsComponentsJson extends AbstractCheck
 {
     public function canCheck()
     {
-        return $this->isVendorComponentsFile($this->patchEntry->getPath())
-            || $this->isVendorComponentsFile($this->patchEntry->getOriginalPath());
+        return str_ends_with($this->appCodeFilepath, '/etc/hyva_cms/components.json')
+            && str_starts_with($this->appCodeFilepath, 'app/code/');
     }
 
     public function check()
@@ -55,12 +55,6 @@ class HyvaCmsComponentsJson extends AbstractCheck
             }
         }
         return $changes;
-    }
-
-    /** @return bool */
-    private function isVendorComponentsFile(string $path)
-    {
-        return str_starts_with($path, 'vendor/') && str_ends_with($path, '/etc/hyva_cms/components.json');
     }
 
     /**

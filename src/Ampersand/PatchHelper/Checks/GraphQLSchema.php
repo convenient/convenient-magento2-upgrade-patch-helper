@@ -89,7 +89,7 @@ class GraphQLSchema extends AbstractCheck
                     foreach (array_diff($contributingFiles, [$vendorFile]) as $otherFile) {
                         if (!$isMagento) {
                             $this->warnings[$graphQlType][] = "$otherFile ($identity)";
-                            unset($this->infos[$graphQlType][$identity]);
+                            $this->removePromotedInfo($graphQlType, $identity);
                             continue;
                         }
                         if (str_starts_with($otherFile, 'vendor/magento/')) {

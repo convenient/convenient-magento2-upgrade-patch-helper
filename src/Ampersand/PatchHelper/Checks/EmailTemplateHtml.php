@@ -48,7 +48,7 @@ class EmailTemplateHtml extends AbstractCheck
         );
 
         foreach ($potentialOverrides as $override) {
-            if (!str_ends_with($override, $this->patchEntry->getPath())) {
+            if ($this->isThemeOverride($override)) {
                 if ($this->patchEntry->isRedundantOverride($override)) {
                     $this->warnings[Checks::TYPE_REDUNDANT_OVERRIDE][] = $override;
                 } elseif ($this->patchEntry->vendorChangeIsNotMeaningful()) {

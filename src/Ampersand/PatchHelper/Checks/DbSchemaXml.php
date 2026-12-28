@@ -86,7 +86,7 @@ class DbSchemaXml extends AbstractCheck
                         && !str_starts_with($vendorFile, 'vendor/magento/')
                     ) {
                         $this->warnings[$dbSchemaType][$tableName] = $tableName;
-                        unset($this->infos[$dbSchemaType][$tableName]);
+                        $this->removePromotedInfo($dbSchemaType, $tableName);
                     }
                 }
             }

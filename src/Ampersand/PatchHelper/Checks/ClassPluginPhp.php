@@ -3,8 +3,6 @@
 namespace Ampersand\PatchHelper\Checks;
 
 use Ampersand\PatchHelper\Checks;
-use Ampersand\PatchHelper\Helper\Magento2Instance;
-use Ampersand\PatchHelper\Patchfile\Entry as PatchEntry;
 use Ampersand\PatchHelper\Patchfile\Entry\InterceptablePhpFunctions;
 use Magento\Framework\ObjectManager\NoninterceptableInterface;
 
@@ -22,33 +20,6 @@ use Magento\Framework\ObjectManager\NoninterceptableInterface;
  */
 class ClassPluginPhp extends AbstractCheck
 {
-    /**
-     * @var string[] $vendorNamespaces
-     */
-    private $vendorNamespaces = [];
-
-    /**
-     * @param Magento2Instance $m2
-     * @param PatchEntry $patchEntry
-     * @param string $appCodeFilepath
-     * @param array<string, array<string, string>> $warnings
-     * @param array<string, array<string, string>> $infos
-     * @param array<string, array<string, string>> $ignored
-     * @param array<int, string> $vendorNamespaces
-     */
-    public function __construct(
-        Magento2Instance $m2,
-        PatchEntry $patchEntry,
-        string $appCodeFilepath,
-        array &$warnings,
-        array &$infos,
-        array &$ignored,
-        array $vendorNamespaces
-    ) {
-        $this->vendorNamespaces = $vendorNamespaces;
-        parent::__construct($m2, $patchEntry, $appCodeFilepath, $warnings, $infos, $ignored);
-    }
-
     /**
      * @return bool
      */
@@ -247,6 +218,9 @@ class ClassPluginPhp extends AbstractCheck
                 // Ampersand\Test\Plugin\AdobeImsUserProfileVirtual. Filtering the alias
                 // first would discard this plugin when using --vendor-namespaces Ampersand.
                 $plugin = $this->resolveVirtualType($declaration['instance'], $config, $global);
+                if (!$this->vendorNamespaces && str_starts_with($plugin, 'Magento')) {
+                    continue;
+                }
                 if ($this->matchesNamespace($plugin)) {
                     $plugins[$plugin] = $plugin;
                 }
@@ -314,25 +288,6 @@ class ClassPluginPhp extends AbstractCheck
             $plugin = ltrim($type, '\\');
         }
         return $plugin;
-    }
-
-    /**
-     * Default to third-party plugins unless the user selected specific vendor namespaces.
-     *
-     * @param string $plugin
-     * @return bool
-     */
-    private function matchesNamespace(string $plugin): bool
-    {
-        if ($this->vendorNamespaces === []) {
-            return !str_starts_with($plugin, 'Magento');
-        }
-        foreach ($this->vendorNamespaces as $namespace) {
-            if ($namespace !== '' && str_starts_with($plugin, $namespace)) {
-                return true;
-            }
-        }
-        return false;
     }
 
     /**

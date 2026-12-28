@@ -50,6 +50,7 @@ class LayoutFileXmlTest extends \PHPUnit\Framework\TestCase
                 [
                     'app/design/adminhtml/Ampersand/theme/Magento_Catalog/layout/catalog_category_view.xml',
                     'app/design/frontend/Ampersand/theme/Magento_Catalog/layout/catalog_category_view.xml',
+                    'app/design/frontend/Ampersand/theme/Magento_CatalogInventory/layout/catalog_category_view.xml',
                     'app/design/frontend/Ampersand/theme/Magento_Catalog/layout/some_other.xml',
                     'app/design/frontend/Ampersand/theme/Magento_Sales/layout/catalog_category_view.xml',
                 ]

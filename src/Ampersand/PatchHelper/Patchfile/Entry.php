@@ -22,6 +22,9 @@ class Entry
     /** @var string */
     private $newFilePath;
 
+    /** @var string|false|null */
+    private $realPath;
+
     /** @var  string */
     private $originalFilePath;
 
@@ -135,6 +138,54 @@ class Entry
         return $this->newFilePath;
     }
 
+    /** @return string|false Absolute source path for comparing files, or false for a removed file. */
+    public function getRealPath()
+    {
+        if ($this->realPath === null) {
+            $this->realPath = realpath($this->directory . DIRECTORY_SEPARATOR . $this->newFilePath);
+        }
+        return $this->realPath;
+    }
+
+    /**
+     * Try the enclosing module first when a single file is linked. If Composer links the
+     * whole module (vendor/example/module to packages/module), Magento registers its real path.
+     *
+     * @return \Generator<int, string>
+     */
+    public function getLookupPaths(): \Generator
+    {
+        yield $this->newFilePath;
+
+        $path = $this->getRealPath();
+        $root = realpath($this->directory);
+        if (!$path || !$root || !str_starts_with($path, $root . '/')) {
+            return;
+        }
+        $resolved = substr($path, strlen($root) + 1);
+        if ($resolved !== $this->newFilePath) {
+            yield $resolved;
+        }
+    }
+
+    /**
+     * Match directory prefixes against both the project path and its in-project link target.
+     *
+     * @param string[] $directories
+     * @return bool
+     */
+    public function isInDirectories(array $directories): bool
+    {
+        foreach ($this->getLookupPaths() as $path) {
+            foreach ($directories as $directory) {
+                if (str_starts_with($path, $directory)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     /**
      * @return string
      */
@@ -159,8 +210,7 @@ class Entry
      */
     public function fileWasRemoved()
     {
-        $path = realpath($this->directory . DIRECTORY_SEPARATOR . $this->newFilePath);
-        return !$path;
+        return !$this->getRealPath();
     }
 
     /**
@@ -170,9 +220,14 @@ class Entry
      */
     public function fileWasAdded()
     {
-        $origPath = realpath($this->directory . DIRECTORY_SEPARATOR . $this->originalFilePath);
-        $newPath  = realpath($this->directory . DIRECTORY_SEPARATOR . $this->newFilePath);
-        return (!$origPath && $newPath);
+        return !$this->hasOriginalFile() && !$this->fileWasRemoved();
+    }
+
+    /** An empty original path would otherwise resolve to the project directory. */
+    private function hasOriginalFile(): bool
+    {
+        return $this->originalFilePath !== ''
+            && is_file($this->directory . DIRECTORY_SEPARATOR . $this->originalFilePath);
     }
 
     /**
@@ -223,9 +278,7 @@ class Entry
      */
     public function fileWasModified()
     {
-        $origPath = realpath($this->directory . DIRECTORY_SEPARATOR . $this->originalFilePath);
-        $newPath  = realpath($this->directory . DIRECTORY_SEPARATOR . $this->newFilePath);
-        return ($origPath && $newPath);
+        return $this->hasOriginalFile() && !$this->fileWasRemoved();
     }
 
     /**
@@ -586,6 +639,9 @@ class Entry
     private function originalPathFor(?string $vendorFile): ?string
     {
         $path = $this->originalFilePath;
+        if ($path === '') {
+            return null;
+        }
         if ($vendorFile !== null) {
             $suffix = substr($this->newFilePath, strlen('vendor'));
             if (!str_ends_with($path, $suffix)) {

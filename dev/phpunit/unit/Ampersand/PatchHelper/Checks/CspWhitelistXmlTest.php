@@ -119,11 +119,8 @@ class CspWhitelistXmlTest extends \PHPUnit\Framework\TestCase
     {
         $this->m2->method('getListOfPathsToModules')->willReturn([]);
         $this->m2->method('getListOfPathsToLibrarys')->willReturn([]);
-        $this->m2->method('getListOfThemeDirectories')->willReturn(['vendor/ampersand/storefront/']);
-        $this->m2->method('getMagentoRoot')->willReturn('/shop');
-        $this->m2->method('getListOfThemeCodesToPaths')->willReturn([
-            'frontend/Ampersand/theme' => '/shop/vendor/ampersand/storefront',
-            'adminhtml/Ampersand/theme' => '/shop/vendor/ampersand/backend',
+        $this->m2->method('getListOfThemeDirectories')->willReturn([
+            'vendor/ampersand/storefront/', 'vendor/ampersand/backend/',
         ]);
         $resolver = new GetAppCodePathFromVendorPath($this->m2);
         $resolve = function (string $package) use ($resolver) {

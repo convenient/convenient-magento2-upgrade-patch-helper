@@ -29,7 +29,22 @@ class GetAppCodePathFromVendorPath
      */
     public function getAppCodePathFromVendorPath(PatchEntry $patchEntry)
     {
-        $path = $patchEntry->getPath();
+        foreach ($patchEntry->getLookupPaths() as $path) {
+            $mapped = $this->getRegisteredPath($path);
+            if ($mapped !== '') {
+                return $mapped;
+            }
+        }
+        return $patchEntry->fileWasRemoved() ? $this->getOriginalModulePath($patchEntry) : '';
+    }
+
+    /** Map a project-relative path using Magento's registered modules, libraries and themes. */
+    private function getRegisteredPath(string $path): string
+    {
+        if ($path === 'app/etc/db_schema.xml') {
+            return $path;
+        }
+
         $isMagentoExtendable = false;
 
         foreach ($this->m2->getListOfPathsToModules() as $modulePath => $moduleName) {
@@ -79,8 +94,8 @@ class GetAppCodePathFromVendorPath
                     continue;
                 }
                 $basePath = str_replace($themePath, '', $path);
-                if ($basePath === 'etc/view.xml') {
-                    return $path; // this is a etc view.xml file within a theme, not necessary to app/code it for prefs
+                if ($basePath === 'etc/view.xml' || $basePath === 'etc/csp_whitelist.xml') {
+                    return $path; // These declarations belong to the theme itself, not a module.
                 }
 
                 $parts = explode('/', $basePath);
@@ -110,14 +125,7 @@ class GetAppCodePathFromVendorPath
         }
 
         if (!$isMagentoExtendable) {
-            // Use registered theme roots because the fallback directories omit admin themes.
-            if (str_ends_with($path, '/etc/csp_whitelist.xml')) {
-                $themeDir = $this->m2->getMagentoRoot() . '/' . dirname($path, 2);
-                if (in_array($themeDir, $this->m2->getListOfThemeCodesToPaths(), true)) {
-                    return $path;
-                }
-            }
-            return $patchEntry->fileWasRemoved() ? $this->getOriginalModulePath($patchEntry) : '';
+            return '';
         }
 
         if (!isset($pathToUse, $namespace, $module)) {
@@ -166,8 +174,8 @@ class GetAppCodePathFromVendorPath
                 $this->originalModules[$dir] = is_file($file) ? $this->readModuleName($file) : null;
             }
             $module = $this->originalModules[$dir];
-            if ($module === '') {
-                return ''; // A malformed declaration must not fall through to a parent module.
+            if ($module === '' || ($module !== null && array_key_exists($module, $this->m2->getDisabledModules()))) {
+                return ''; // A malformed or disabled module must not fall through to a parent module.
             }
             if ($module !== null) {
                 return 'app/code/' . str_replace('_', '/', $module) . substr($path, strlen($dir));

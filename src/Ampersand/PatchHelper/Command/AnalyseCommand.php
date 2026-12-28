@@ -17,6 +17,8 @@ use Symfony\Component\Console\Output\OutputInterface as Output;
 
 class AnalyseCommand extends Command
 {
+    protected const USE_PATCH = true;
+
     // TODO Revert this URL before contributing upstream
 //    public const DOCS_URL
     // phpcs:ignore Generic.Files.LineLength.TooLong
@@ -31,15 +33,29 @@ class AnalyseCommand extends Command
      */
     protected function configure()
     {
-        $this
-            ->setName(AnalyseCommandDefinition::getAnalyseCommandName())
-            ->addArgument(
-                AnalyseCommandDefinition::getProjectArgumentName(),
-                InputArgument::REQUIRED,
-                AnalyseCommandDefinition::getProjectArgumentDescription()
-            );
+        $this->setName(AnalyseCommandDefinition::getAnalyseCommandName())
+            ->setAliases([AnalyseCommandDefinition::ANALYSE_ALIAS])
+            ->setDescription('Analyse a magento2 project which has had a ./vendor.patch file manually created');
+        $this->configureOptions();
+    }
+
+    /**
+     * Register the same project argument and options used during early Magento bootstrap.
+     *
+     * @return void
+     */
+    protected function configureOptions(): void
+    {
+        $this->addArgument(
+            AnalyseCommandDefinition::getProjectArgumentName(),
+            InputArgument::REQUIRED,
+            AnalyseCommandDefinition::getProjectArgumentDescription()
+        );
 
         foreach (AnalyseCommandDefinition::getAnalyseOptions() as $option) {
+            if (isset($option['command']) && $option['command'] !== $this->getName()) {
+                continue;
+            }
             $this->addOption(
                 $option['name'],
                 $option['shortcut'],
@@ -51,10 +67,56 @@ class AnalyseCommand extends Command
                 $option['description']
             );
         }
-
-        $this->setDescription('Analyse a magento2 project which has had a ./vendor.patch file manually created');
     }
 
+    /**
+     * @param string $path
+     * @param Output $errOutput
+     * @param Helper\Magento2Instance $magento
+     * @return Patchfile\Reader|Patchfile\InstalledFiles
+     */
+    protected function getReader(string $path, Output $errOutput, Helper\Magento2Instance $magento)
+    {
+        return new Patchfile\Reader($path);
+    }
+
+    /**
+     * @param InputInterface $input
+     * @param string $option
+     * @return string[]
+     */
+    private function getListOption(InputInterface $input, string $option): array
+    {
+        return array_filter(array_map('trim', explode(',', (string)$input->getOption($option))), 'strlen');
+    }
+
+    /**
+     * @param string $projectDir
+     * @param bool $includeDisabledModules
+     * @return Helper\Magento2Instance
+     */
+    protected function createMagentoInstance(string $projectDir, bool $includeDisabledModules): Helper\Magento2Instance
+    {
+        return new Helper\Magento2Instance($projectDir, $includeDisabledModules);
+    }
+
+    /**
+     * Format the labels of visible rows before sorting by type.
+     *
+     * @param string[][] $rows
+     * @return void
+     */
+    protected function prepareReport(array &$rows): void
+    {
+    }
+
+    /**
+     * @inheritDoc
+     *
+     * @param InputInterface $input
+     * @param Output $output
+     * @return int
+     */
     protected function execute(InputInterface $input, Output $output): int
     {
         $exitCode = 0;
@@ -68,9 +130,13 @@ class AnalyseCommand extends Command
         if (!(is_string($projectDir) && is_dir($projectDir))) {
             throw new \Exception("Invalid project directory specified");
         }
-        $patchDiffFilePath = $projectDir . DS . 'vendor.patch';
-        if (!(is_string($patchDiffFilePath) && is_file($patchDiffFilePath))) {
-            throw new \Exception("$patchDiffFilePath does not exist, see README.md");
+
+        $sourcePath = $projectDir;
+        if (static::USE_PATCH) {
+            $sourcePath .= DS . 'vendor.patch';
+            if (!is_file($sourcePath)) {
+                throw new \Exception("$sourcePath does not exist, see README.md");
+            }
         }
 
         $filter = $input->getOption('filter');
@@ -80,24 +146,23 @@ class AnalyseCommand extends Command
             $filter = false;
         }
 
-        $autoApplyThemeFuzz = $input->getOption('auto-theme-update');
+        $autoApplyThemeFuzz = $input->hasOption('auto-theme-update') ? $input->getOption('auto-theme-update') : null;
         if ($autoApplyThemeFuzz && !is_numeric($autoApplyThemeFuzz)) {
             throw new \Exception("Please provide an integer as fuzz factor.");
         }
 
-        $vendorNamespaces = $input->getOption('vendor-namespaces');
-        if (is_string($vendorNamespaces) && strlen($vendorNamespaces)) {
-            $vendorNamespaces = explode(',', str_replace(' ', '', $vendorNamespaces));
-        } else {
-            $vendorNamespaces = [];
-        }
+        $vendorNamespaces = $this->getListOption($input, 'vendor-namespaces');
+        $ignoredNamespaces = $this->getListOption($input, 'vendor-namespaces-ignore');
+        $ignoredInfoPaths = array_map(function ($path) {
+            return rtrim(str_starts_with($path, './') ? substr($path, 2) : $path, '/');
+        }, $this->getListOption($input, 'ignore-info-paths'));
 
         $errOutput = $output;
         if ($output instanceof \Symfony\Component\Console\Output\ConsoleOutputInterface) {
             $errOutput = $output->getErrorOutput();
         }
 
-        $magento2 = new Helper\Magento2Instance($projectDir);
+        $magento2 = $this->createMagentoInstance($projectDir, (bool)$input->getOption('include-disabled-modules'));
         // A malformed file can fail both during Magento boot and when reading its patch entry.
         $reported = [];
         foreach ($magento2->getBootErrors() as $bootError) {
@@ -115,16 +180,19 @@ class AnalyseCommand extends Command
             );
         }
         $output->writeln('<info>Magento has been instantiated</info>', Output::VERBOSITY_VERBOSE);
-        $patchFile = new Patchfile\Reader($patchDiffFilePath);
-        $output->writeln('<info>Patch file has been parsed</info>', Output::VERBOSITY_VERBOSE);
+
+        $reader = $this->getReader($sourcePath, $errOutput, $magento2);
+        if (static::USE_PATCH) {
+            $output->writeln('<info>Patch file has been parsed</info>', Output::VERBOSITY_VERBOSE);
+        }
 
         $pluginPatchExceptions = [];
         $threeWayDiff = [];
         $summaryOutputData = [];
         $patchFilesToOutput = [];
         // Stream entries to avoid loading the full vendor diff into memory up front.
-        $patchFiles = $patchFile->iterateFiles();
-        if (!$patchFiles->valid()) {
+        $patchFiles = $reader->iterateFiles();
+        if (static::USE_PATCH && !$patchFiles->valid()) {
             $errOutput->writeln(
                 "<error>The patch file could not be parsed, check it's generated with diff -urN</error>"
             );
@@ -141,7 +209,8 @@ class AnalyseCommand extends Command
                     $magento2,
                     $patchFile,
                     $pathResolver->getAppCodePathFromVendorPath($patchFile),
-                    $vendorNamespaces
+                    $vendorNamespaces,
+                    $ignoredNamespaces
                 );
                 if (!$patchOverrideValidator->canValidate()) {
                     $output->writeln("<info>Skipping $file</info>", Output::VERBOSITY_VERBOSE);
@@ -162,13 +231,23 @@ class AnalyseCommand extends Command
                         $errOutput->writeln($diagnostic, Output::OUTPUT_RAW);
                     }
                 }
-                if ($patchOverrideValidator->hasWarnings()) {
-                    $patchFilesToOutput[$file] = $patchFile;
+                // Excluded INFO rows don't count towards the total or select this file for the review patch.
+                $fileInfos = $patchOverrideValidator->getInfos();
+                if ($fileInfos) {
+                    foreach ($ignoredInfoPaths as $path) {
+                        if ($file === $path || str_starts_with($file, $path . '/')) {
+                            $fileInfos = [];
+                            break;
+                        }
+                    }
                 }
-                if ($input->getOption('show-info') && $patchOverrideValidator->hasInfos()) {
-                    $patchFilesToOutput[$file] = $patchFile;
-                }
-                if ($input->getOption('show-ignore') && $patchOverrideValidator->hasIgnored()) {
+                if (
+                    static::USE_PATCH && (
+                        $patchOverrideValidator->hasWarnings()
+                        || ($input->getOption('show-info') && $fileInfos)
+                        || ($input->getOption('show-ignore') && $patchOverrideValidator->hasIgnored())
+                    )
+                ) {
                     $patchFilesToOutput[$file] = $patchFile;
                 }
                 foreach ($patchOverrideValidator->getWarnings() as $warnType => $warnings) {
@@ -190,7 +269,7 @@ class AnalyseCommand extends Command
                         $summaryOutputData[] = $warningOutputData;
                     }
                 }
-                foreach ($patchOverrideValidator->getInfos() as $infoType => $infos) {
+                foreach ($fileInfos as $infoType => $infos) {
                     foreach ($infos as $info) {
                         $infoOutputData
                             = [Validator::LEVEL_INFO, $infoType, $file, sanitize_filepath($projectDir, $info)];
@@ -215,7 +294,7 @@ class AnalyseCommand extends Command
                     }
                 }
 
-                if ($input->getOption('phpstorm-threeway-diff-commands')) {
+                if (static::USE_PATCH && $input->getOption('phpstorm-threeway-diff-commands')) {
                     $threeWayDiff = array_merge($threeWayDiff, $patchOverrideValidator->getThreeWayDiffData());
                 }
             } catch (\InvalidArgumentException $e) {
@@ -229,6 +308,10 @@ class AnalyseCommand extends Command
             } catch (PluginDetectionException $e) {
                 if ($input->getOption('php-strict-errors')) {
                     throw $e;
+                }
+                if (!static::USE_PATCH) {
+                    $errOutput->writeln($e->getMessage(), Output::OUTPUT_RAW);
+                    continue;
                 }
                 $pluginPatchExceptions[] = ['message' => $e->getMessage(), 'patch' => $patchFile->__toString()];
             }
@@ -253,14 +336,20 @@ class AnalyseCommand extends Command
             return true;
         });
 
+        $this->prepareReport($summaryOutputData);
+
         // Default sort function is to ensure warnings are at the top
         $sortFunction = function ($a, $b) {
+            if ($a[0] === Validator::LEVEL_INFO && $b[0] === Validator::LEVEL_INFO) {
+                return str_starts_with($b[2], 'app/code/') <=> str_starts_with($a[2], 'app/code/');
+            }
             return strcmp($a[0], $b[0]) * -1;
         };
         if ($input->getOption('sort-by-type')) {
-            $sortFunction = function ($a, $b) {
-                if (strcmp($a[0], $b[0]) !== 0) {
-                    return strcmp($a[0], $b[0]) * -1;
+            $sortFunction = function ($a, $b) use ($sortFunction) {
+                $order = $sortFunction($a, $b);
+                if ($order !== 0) {
+                    return $order;
                 }
                 if (strcmp($a[1], $b[1]) !== 0) {
                     return strcmp($a[1], $b[1]);
@@ -316,7 +405,6 @@ class AnalyseCommand extends Command
         }
 
         $countToCheck = count($summaryOutputData);
-        $newPatchFilePath = rtrim($projectDir, DS) . DS . 'vendor_files_to_check.patch';
 
         $output->writeln("<comment>WARN count: $warnLevelCount</comment>");
         $infoMessage = "INFO count: $infoLevelCount";
@@ -335,6 +423,11 @@ class AnalyseCommand extends Command
         $output->writeln(
             "<comment>For docs on each check see " . self::DOCS_URL . "</comment>"
         );
+        if (!static::USE_PATCH) {
+            return $exitCode;
+        }
+
+        $newPatchFilePath = rtrim($projectDir, DS) . DS . 'vendor_files_to_check.patch';
         $output->writeln(
             "<comment>You should review the above $countToCheck items alongside $newPatchFilePath</comment>"
         );

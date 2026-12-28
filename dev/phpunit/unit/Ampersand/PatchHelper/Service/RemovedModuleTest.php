@@ -37,6 +37,18 @@ class RemovedModuleTest extends \PHPUnit\Framework\TestCase
         $this->assertSame('', $this->resolve('example/other/Model/Target.php'));
     }
 
+    /**
+     * An original module.xml must not bring back an explicitly disabled module.
+     *
+     * @return void
+     */
+    public function testDisabledModuleIsNotRecoveredFromOriginalFiles(): void
+    {
+        $this->magento->method('getListOfPathsToModules')->willReturn([]);
+        $this->magento->method('getDisabledModules')->willReturn(['Example_Removed' => null]);
+        $this->assertSame('', $this->resolve(self::MODULE . 'Model/Target.php'));
+    }
+
     public function testInstalledModuleTakesPrecedence(): void
     {
         $this->magento->method('getListOfPathsToModules')->willReturn([
@@ -305,7 +317,6 @@ class RemovedModuleTest extends \PHPUnit\Framework\TestCase
     ): void {
         $this->magento->method('getListOfPathsToModules')->willReturn([]);
         $this->magento->method('getHyvaBaseThemes')->willReturn([]);
-        $this->magento->method('getHyvaThemes')->willReturn([]);
         $theme = $this->getMockBuilder(Theme::class)->setMethods(['getCode'])->getMock();
         $theme->method('getCode')->willReturn('Example/theme');
         $this->magento->method('getCustomThemes')->willReturn([$theme, $theme]);

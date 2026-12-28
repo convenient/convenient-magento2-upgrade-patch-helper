@@ -23,7 +23,7 @@ class MagentoProjectAutoloader
             return null;
         }
 
-        $projectPath = self::getProjectPath($arguments);
+        $projectPath = self::getProjectPath($arguments, $command);
         if ($projectPath === null) {
             return null;
         }
@@ -33,9 +33,11 @@ class MagentoProjectAutoloader
         }
 
         $projectPath = rtrim($projectPath, '/\\');
-        $patchPath = $projectPath . DIRECTORY_SEPARATOR . 'vendor.patch';
-        if (!is_file($patchPath) || !is_readable($patchPath)) {
-            return self::getBootstrapWarning("vendor.patch is missing or unreadable: $patchPath");
+        if ($command === AnalyseCommandDefinition::getAnalyseCommandName()) {
+            $patchPath = $projectPath . DIRECTORY_SEPARATOR . 'vendor.patch';
+            if (!is_file($patchPath) || !is_readable($patchPath)) {
+                return self::getBootstrapWarning("vendor.patch is missing or unreadable: $patchPath");
+            }
         }
 
         $bootstrapPath = $projectPath . DIRECTORY_SEPARATOR . 'app' . DIRECTORY_SEPARATOR . 'bootstrap.php';
@@ -61,20 +63,28 @@ class MagentoProjectAutoloader
      * Finds the required project argument using the relevant Symfony Console token rules.
      *
      * @param string[] $arguments
+     * @param string|null $command
      * @return string|null
      * @see \Symfony\Component\Console\Input\ArgvInput::parse()
      * @see \Symfony\Component\Console\Input\ArgvInput::getFirstArgument()
      */
-    public static function getProjectPath(array $arguments)
+    public static function getProjectPath(array $arguments, &$command = null)
     {
-        $commandPosition = self::getCommandPosition(
-            $arguments,
-            [AnalyseCommandDefinition::getAnalyseCommandName()]
-        );
+        $names = [
+            AnalyseCommandDefinition::getAnalyseCommandName(),
+            AnalyseCommandDefinition::ANALYSE_ALIAS,
+            AnalyseCommandDefinition::AUDIT_COMMAND,
+        ];
+        $commandPosition = self::getCommandPosition($arguments, $names, $command);
         if ($commandPosition === null) {
             return null;
         }
 
+        if ($command === AnalyseCommandDefinition::ANALYSE_ALIAS) {
+            $command = AnalyseCommandDefinition::getAnalyseCommandName();
+        }
+        // Recognise options from both commands so a rejected option's value never becomes the project path.
+        $projectPath = null;
         $options = self::getOptionsByName();
         $shortcuts = self::getOptionsByShortcut();
         $parseOptions = true;
@@ -88,19 +98,20 @@ class MagentoProjectAutoloader
             }
 
             if ($parseOptions && strpos($argument, '--') === 0) {
-                self::consumeLongOption($argument, $options, $arguments, $position);
+                $option = self::consumeLongOption($argument, $options, $arguments, $position);
+            } elseif ($parseOptions && strpos($argument, '-') === 0 && $argument !== '-') {
+                $option = self::consumeShortOption($argument, $shortcuts, $arguments, $position);
+            } else {
+                $projectPath = $projectPath ?? $argument;
                 continue;
             }
 
-            if ($parseOptions && strpos($argument, '-') === 0 && $argument !== '-') {
-                self::consumeShortOption($argument, $shortcuts, $arguments, $position);
-                continue;
+            if (isset($option['command']) && $option['command'] !== $command) {
+                return null;
             }
-
-            return $argument;
         }
 
-        return null;
+        return $projectPath;
     }
 
     /**
@@ -108,9 +119,10 @@ class MagentoProjectAutoloader
      *
      * @param string[] $arguments
      * @param string[] $commandNames
+     * @param string|null $command
      * @return int|null
      */
-    public static function getCommandPosition(array $arguments, array $commandNames)
+    public static function getCommandPosition(array $arguments, array $commandNames, &$command = null)
     {
         $parseOptions = true;
         $argumentCount = count($arguments);
@@ -126,7 +138,8 @@ class MagentoProjectAutoloader
                 continue;
             }
 
-            return self::resolveCommandName($argument, $commandNames) === null ? null : $position;
+            $command = self::resolveCommandName($argument, $commandNames);
+            return $command === null ? null : $position;
         }
 
         return null;
@@ -229,25 +242,18 @@ class MagentoProjectAutoloader
      * @param array<string, array<string, string|null>> $options
      * @param string[] $arguments
      * @param int $position
-     * @return void
+     * @return array<string, string|null>|null
      * @see \Symfony\Component\Console\Input\ArgvInput::parseLongOption()
      * @see \Symfony\Component\Console\Input\ArgvInput::addLongOption()
      */
     private static function consumeLongOption($argument, array $options, array $arguments, &$position)
     {
-        $option = substr($argument, 2);
-        if (strpos($option, '=') !== false) {
-            return;
+        $parts = explode('=', substr($argument, 2), 2);
+        $option = $options[$parts[0]] ?? null;
+        if ($option && !isset($parts[1]) && AnalyseCommandDefinition::optionAcceptsValue($option['valueMode'])) {
+            self::consumeFollowingOptionValue($arguments, $position);
         }
-
-        if (
-            !isset($options[$option])
-            || !AnalyseCommandDefinition::optionAcceptsValue($options[$option]['valueMode'])
-        ) {
-            return;
-        }
-
-        self::consumeFollowingOptionValue($arguments, $position);
+        return $option;
     }
 
     /**
@@ -257,7 +263,7 @@ class MagentoProjectAutoloader
      * @param array<string, array<string, string|null>> $shortcuts
      * @param string[] $arguments
      * @param int $position
-     * @return void
+     * @return array<string, string|null>|null
      * @see \Symfony\Component\Console\Input\ArgvInput::parseShortOption()
      * @see \Symfony\Component\Console\Input\ArgvInput::parseShortOptionSet()
      */
@@ -279,8 +285,9 @@ class MagentoProjectAutoloader
             if ($shortcutPosition === $shortcutCount - 1) {
                 self::consumeFollowingOptionValue($arguments, $position);
             }
-            return;
+            return $shortcuts[$shortcut];
         }
+        return null;
     }
 
     /**

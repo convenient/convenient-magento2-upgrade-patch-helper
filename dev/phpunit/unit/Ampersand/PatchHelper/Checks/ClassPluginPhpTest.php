@@ -341,6 +341,9 @@ class ClassPluginPhpTest extends \PHPUnit\Framework\TestCase
         ]);
         $entry = $this->createMock(\Ampersand\PatchHelper\Patchfile\Entry::class);
         $entry->method('getPath')->willReturn('vendor/magento/module-adobe-ims/Model/MissingTarget.php');
+        $entry->method('getLookupPaths')->willReturnCallback(static function () use ($entry) {
+            yield $entry->getPath();
+        });
         $entry->method('fileWasAdded')->willReturn(true);
         $entry->expects($this->once())->method('addDiagnostic')->with(
             'Could not inspect plugin target Magento\AdobeIms\Model\MissingTarget: class could not be loaded.'
@@ -367,6 +370,9 @@ class ClassPluginPhpTest extends \PHPUnit\Framework\TestCase
         ]);
         $entry = $this->createMock(\Ampersand\PatchHelper\Patchfile\Entry::class);
         $entry->method('getPath')->willReturn('vendor/magento/module-adobe-ims/Model/FinalBusinessLogic.php');
+        $entry->method('getLookupPaths')->willReturnCallback(static function () use ($entry) {
+            yield $entry->getPath();
+        });
         $entry->method('fileWasRemoved')->willReturn($removed);
         $entry->method('getRemovedPhpTarget')->willReturnCallback(static function (string $class) use ($modifier) {
             $source = str_ends_with($class, '\Timestamps')

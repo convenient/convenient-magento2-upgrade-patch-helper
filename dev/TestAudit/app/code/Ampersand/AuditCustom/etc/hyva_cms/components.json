@@ -1,0 +1,12 @@
+{
+  "audit_label": {
+    "label": "Custom store label",
+    "content": {
+      "includes": "Ampersand_AuditSource::etc/hyva_cms/fields.json",
+      "caption": {
+        "type": "textarea",
+        "label": "Custom caption"
+      }
+    }
+  }
+}

@@ -5,6 +5,8 @@ namespace Ampersand\PatchHelper\Command;
 class AnalyseCommandDefinition
 {
     private const ANALYSE_COMMAND = 'analyse';
+    public const AUDIT_COMMAND = 'audit';
+    public const ANALYSE_ALIAS = 'a';
     private const PROJECT_ARGUMENT_NAME = 'project';
     private const PROJECT_ARGUMENT_DESCRIPTION = 'The path to the magento2 project';
 
@@ -15,6 +17,7 @@ class AnalyseCommandDefinition
     private const ANALYSE_OPTIONS = [
         [
             'name' => 'auto-theme-update',
+            'command' => self::ANALYSE_COMMAND,
             'shortcut' => 'a',
             'valueMode' => self::VALUE_OPTIONAL,
             'description' => 'Fuzz factor for automatically applying changes to local theme',
@@ -27,6 +30,7 @@ class AnalyseCommandDefinition
         ],
         [
             'name' => 'phpstorm-threeway-diff-commands',
+            'command' => self::ANALYSE_COMMAND,
             'shortcut' => null,
             'valueMode' => self::VALUE_NONE,
             'description' => 'Output phpstorm threeway diff commands',
@@ -36,6 +40,24 @@ class AnalyseCommandDefinition
             'shortcut' => null,
             'valueMode' => self::VALUE_OPTIONAL,
             'description' => 'Only show custom modules with these namespaces (comma separated list)',
+        ],
+        [
+            'name' => 'vendor-namespaces-ignore',
+            'shortcut' => null,
+            'valueMode' => self::VALUE_REQUIRED,
+            'description' => 'Exclude plugin, preference and setup class namespaces (comma separated list)',
+        ],
+        [
+            'name' => 'include-disabled-modules',
+            'shortcut' => null,
+            'valueMode' => self::VALUE_NONE,
+            'description' => 'Include modules explicitly disabled in app/etc/config.php',
+        ],
+        [
+            'name' => 'ignore-info-paths',
+            'shortcut' => null,
+            'valueMode' => self::VALUE_REQUIRED,
+            'description' => 'Exclude INFO rows under these project-relative paths (comma separated list)',
         ],
         [
             'name' => 'filter',

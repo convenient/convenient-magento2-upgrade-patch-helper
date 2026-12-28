@@ -4,39 +4,10 @@ namespace Ampersand\PatchHelper\Checks;
 
 use Ampersand\PatchHelper\Checks;
 use Ampersand\PatchHelper\Exception\VirtualTypeException;
-use Ampersand\PatchHelper\Helper\Magento2Instance;
-use Ampersand\PatchHelper\Patchfile\Entry as PatchEntry;
 use Ampersand\PatchHelper\Service\ConsoleCommandCompatibility;
 
 class ClassPreferencePhp extends AbstractCheck
 {
-    /**
-     * @var string[] $vendorNamespaces
-     */
-    private $vendorNamespaces = [];
-
-    /**
-     * @param Magento2Instance $m2
-     * @param PatchEntry $patchEntry
-     * @param string $appCodeFilepath
-     * @param array<string, array<string, string>> $warnings
-     * @param array<string, array<string, string>> $infos
-     * @param array<string, array<string, string>> $ignored
-     * @param array<int, string> $vendorNamespaces
-     */
-    public function __construct(
-        Magento2Instance $m2,
-        PatchEntry $patchEntry,
-        string $appCodeFilepath,
-        array &$warnings,
-        array &$infos,
-        array &$ignored,
-        array $vendorNamespaces
-    ) {
-        $this->vendorNamespaces = $vendorNamespaces;
-        parent::__construct($m2, $patchEntry, $appCodeFilepath, $warnings, $infos, $ignored);
-    }
-
     /**
      * @return bool
      */
@@ -63,16 +34,16 @@ class ClassPreferencePhp extends AbstractCheck
         $areaConfig = $this->m2->getAreaConfig();
         foreach (array_keys($areaConfig) as $area) {
             if (isset($areaConfig[$area]['preferences'][$class])) {
-                $preference = $areaConfig[$area]['preferences'][$class];
-                if ($this->isThirdPartyPreference($class, $preference, $this->vendorNamespaces)) {
+                $preference = ltrim($areaConfig[$area]['preferences'][$class], '\\');
+                if ($this->isThirdPartyPreference($class, $preference)) {
                     $preferences[] = $preference;
                 }
             }
         }
 
         // Use raw framework
-        $preference = $this->m2->getConfig()->getPreference($class);
-        if ($this->isThirdPartyPreference($class, $preference, $this->vendorNamespaces)) {
+        $preference = ltrim($this->m2->getConfig()->getPreference($class), '\\');
+        if ($this->isThirdPartyPreference($class, $preference)) {
             $preferences[] = $preference;
         }
 
@@ -95,11 +66,10 @@ class ClassPreferencePhp extends AbstractCheck
     /**
      * @param string $class
      * @param string $preference
-     * @param string[] $vendorNamespaces
      *
      * @return bool
      */
-    private function isThirdPartyPreference(string $class, string $preference, array $vendorNamespaces = [])
+    private function isThirdPartyPreference(string $class, string $preference)
     {
         if ($preference === $class || $preference === "$class\\Interceptor") {
             // Class is not overridden
@@ -107,11 +77,7 @@ class ClassPreferencePhp extends AbstractCheck
         }
 
         // Filter by namespace before reflection because a removed parent can prevent the preference from loading.
-        if (
-            $vendorNamespaces && !array_filter($vendorNamespaces, function ($namespace) use ($preference) {
-                return str_starts_with($preference, $namespace);
-            })
-        ) {
+        if (!$this->matchesNamespace($preference)) {
             return false;
         }
 
@@ -134,13 +100,13 @@ class ClassPreferencePhp extends AbstractCheck
             throw $throwable;
         }
 
-        $pathModule = $this->m2->getModuleFromPath($this->patchEntry->getPath());
+        $pathModule = $this->getSourceModule();
         $preferenceModule = $this->m2->getModuleFromPath($path);
         if ($preferenceModule && $preferenceModule == $pathModule) {
             return false; // This preference is in the same module as the definition of the interface, do not report
         }
 
-        if ($vendorNamespaces) {
+        if ($this->vendorNamespaces) {
             return true;
         }
 

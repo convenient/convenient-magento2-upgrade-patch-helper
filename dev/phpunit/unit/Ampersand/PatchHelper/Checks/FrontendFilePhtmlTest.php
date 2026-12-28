@@ -219,8 +219,7 @@ class FrontendFilePhtmlTest extends \PHPUnit\Framework\TestCase
             'app/design/frontend/Vendor/hyva-theme/',
         ]);
         $m2->method('getListOfHyvaThemeFallbackDirectories')->willReturn([]);
-        $m2->method('getHyvaBaseThemes')->willReturn(['Hyva/default' => $baseTheme]);
-        $m2->method('getHyvaThemes')->willReturn(['Hyva/default' => $baseTheme, 'Vendor/hyva-theme' => $theme]);
+        $m2->method('getHyvaBaseThemes')->willReturn(['Hyva/default' => $baseTheme, 'Vendor/hyva-theme' => $baseTheme]);
         $m2->method('getCustomThemes')->with('frontend')->willReturn([$theme]);
         $m2->method('getMinificationResolver')->willReturn($resolver);
 
@@ -414,9 +413,10 @@ class FrontendFilePhtmlTest extends \PHPUnit\Framework\TestCase
         $theme = $this->getMockBuilder(\Magento\Theme\Model\Theme::class)->setMethods(['getCode'])->getMock();
         $theme->method('getCode')->willReturn($themeCode);
         $m2->method('getMagentoRoot')->willReturn($this->testResourcesDir . 'hyva-compatibility');
-        $m2->method('getCustomThemes')->with($area)->willReturn([$theme]);
-        $m2->method('getHyvaThemes')->willReturn(['Vendor/hyva-theme' => $theme]);
-        $m2->method('getHyvaBaseThemes')->willReturn([]);
+        $m2->method('getCustomThemes')->willReturnCallback(function ($requestedArea) use ($area, $theme) {
+            return $requestedArea === $area ? [$theme] : [];
+        });
+        $m2->method('getHyvaBaseThemes')->willReturn(['Vendor/hyva-theme' => $theme]);
         $m2->method('getListOfHyvaThemeDirectories')->willReturn([]);
         $m2->method('getListOfHyvaThemeFallbackDirectories')->willReturn([]);
         $m2->method('getListOfPathsToLibrarys')->willReturn([]);
@@ -461,9 +461,8 @@ class FrontendFilePhtmlTest extends \PHPUnit\Framework\TestCase
 
     private function analyseModuleFile(Magento2Instance $m2, string $path, array $resolvedModules): array
     {
-        $entry = $this->getMockBuilder(\Ampersand\PatchHelper\Patchfile\Entry::class)->disableOriginalConstructor()->getMock();
-        $entry->method('getPath')->willReturn($path);
-        $entry->method('fileWasRemoved')->willReturn(false);
+        $entry = $this->getMockBuilder(Entry::class)->setConstructorArgs([$m2->getMagentoRoot(), $path, ''])
+            ->onlyMethods(['isRedundantOverride'])->getMock();
         $resolver = $this->getMockBuilder(\Magento\Framework\View\Design\FileResolution\Fallback\Resolver\Minification::class)
             ->setMethods(['resolve'])->getMock();
         $resolver->method('resolve')->willReturnCallback(function ($type, $name, $area, $theme, $locale, $module) use ($resolvedModules, $path) {

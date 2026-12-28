@@ -31,19 +31,24 @@ class FrontendFilePhtml extends AbstractCheck
         $file = $this->appCodeFilepath;
         $removed = $this->patchEntry->fileWasRemoved();
         $key = $this->type === 'static' ? '/web/' : '/templates/';
-        if (!$removed) {
-            $area = (strpos($file, '/adminhtml/') !== false) ? 'adminhtml' : 'frontend';
-            $this->checkArea($area, $key, false);
+        if (preg_match('#^app/code/[^/]+/[^/]+/view/(frontend|adminhtml|base)' . $key . '#', $file, $matches)) {
+            $area = $matches[1];
+        } elseif ($removed) {
             return;
+        } else {
+            $area = $this->getViewArea();
         }
 
-        if (!preg_match('#^app/code/[^/]+/[^/]+/view/(frontend|adminhtml|base)' . $key . '#', $file, $matches)) {
+        if ($area !== 'base') {
+            $this->checkArea($area, $key, $removed);
             return;
         }
-        // Frontend and adminhtml have separate theme trees. Both can override the same view/base file.
-        $areas = $matches[1] === 'base' ? ['frontend', 'adminhtml'] : [$matches[1]];
-        foreach ($areas as $area) {
-            $this->checkArea($area, $key, true);
+        // Magento's RulePool checks view/<area> before view/base for both templates and static files.
+        foreach (['frontend', 'adminhtml'] as $area) {
+            $path = preg_replace('#/view/base/#', "/view/$area/", $this->patchEntry->getPath(), 1);
+            if ($removed || !is_file($this->m2->getMagentoRoot() . '/' . $path)) {
+                $this->checkArea($area, $key, $removed);
+            }
         }
     }
 
@@ -57,39 +62,18 @@ class FrontendFilePhtml extends AbstractCheck
     {
         $file = $this->appCodeFilepath;
         $type = $this->type;
-        $hyvaBaseThemes = $this->m2->getHyvaBaseThemes();
-        $hyvaThemes = $this->m2->getHyvaThemes();
+        $hyvaBaseThemes = $area === 'adminhtml' ? [] : $this->m2->getHyvaBaseThemes();
         $patchEntryFileIsHyvaBased = false;
         $patchEntryFileIsHyvaFallbackThemeBased = false;
-        $patchEntryFileIsCustomModuleBased = false;
+        $isMagentoSource = str_starts_with($this->patchEntry->getPath(), 'vendor/magento/');
 
         $parts = explode('/', $file);
-        if ($area === 'adminhtml') {
-            $hyvaBaseThemes = $hyvaThemes = []; // Don't do any hyva checks for adminhtml templates
-        }
-
-        if ($area !== 'adminhtml' && !empty($hyvaThemes)) {
-            foreach ($this->m2->getListOfHyvaThemeDirectories() as $hyvaThemeDirectory) {
-                if (str_starts_with($this->patchEntry->getPath(), $hyvaThemeDirectory)) {
-                    $patchEntryFileIsHyvaBased = true;
-                    break;
-                }
-            }
-            if (!$patchEntryFileIsHyvaBased) {
-                foreach ($this->m2->getListOfHyvaThemeFallbackDirectories() as $fallbackThemeDirectory) {
-                    if (str_starts_with($this->patchEntry->getPath(), $fallbackThemeDirectory)) {
-                        $patchEntryFileIsHyvaFallbackThemeBased = true;
-                        break;
-                    }
-                }
-            }
-            if (!$patchEntryFileIsHyvaBased && !$patchEntryFileIsHyvaFallbackThemeBased) {
-                if (strlen($this->m2->getModuleFromPath($this->patchEntry->getPath()))) {
-                    if (!str_starts_with($this->patchEntry->getPath(), 'vendor/magento')) {
-                        $patchEntryFileIsCustomModuleBased = true;
-                    }
-                }
-            }
+        $sourceModule = '';
+        if ($hyvaBaseThemes) {
+            $sourceModule = $this->getSourceModule();
+            $patchEntryFileIsHyvaBased = $this->patchEntry->isInDirectories($this->m2->getListOfHyvaThemeDirectories());
+            $patchEntryFileIsHyvaFallbackThemeBased = !$patchEntryFileIsHyvaBased
+                && $this->patchEntry->isInDirectories($this->m2->getListOfHyvaThemeFallbackDirectories());
         }
 
         $warnings = [];
@@ -99,10 +83,10 @@ class FrontendFilePhtml extends AbstractCheck
         $name = explode($key, $file, 2)[1] ?? '';
         $themes = $this->m2->getCustomThemes($area);
         foreach ($themes as $theme) {
-            $isHyva = isset($hyvaThemes[$theme->getCode()]);
+            $hyvaBase = $hyvaBaseThemes[$theme->getCode()] ?? null;
             // Keep normal resolution, then adjust module-file attribution for Hyva themes.
             $paths = array_filter([$this->resolve($type, $name, $area, $theme, $module)]);
-            if ($isHyva && $this->m2->getModuleFromPath($this->patchEntry->getPath())) {
+            if ($hyvaBase && $sourceModule) {
                 $compatResolver = $compatResolver ?? new HyvaCompatModuleResolver(
                     $this->m2,
                     $this->patchEntry,
@@ -115,34 +99,24 @@ class FrontendFilePhtml extends AbstractCheck
                 continue; // Could not resolve a path
             }
 
-            if ($patchEntryFileIsHyvaBased && !$isHyva) {
+            if ($patchEntryFileIsHyvaBased && !$hyvaBase) {
                 // hyva -> magento comparison
                 // We should not allow this
                 continue;
             }
 
-            if (!$patchEntryFileIsCustomModuleBased && !$patchEntryFileIsHyvaBased && $isHyva) {
-                // magento theme -> hyva comparison
-                $shouldRunHyvaSkipCheck = true;
-                if ($patchEntryFileIsHyvaFallbackThemeBased) {
-                    $shouldRunHyvaSkipCheck = false; // Allow magento theme -> hyva if it's a defined fallback
-                }
-                if (str_starts_with($this->patchEntry->getPath(), 'vendor/magento')) {
-                    $shouldRunHyvaSkipCheck = true;  // Always run skip check for vendor/magento theme changes
-                }
-                if ($shouldRunHyvaSkipCheck) {
-                    // if the file exists in hyva based base themes, skip it
-                    foreach ($hyvaBaseThemes as $hyvaBaseTheme) {
-                        if ($this->resolve($type, $name, $area, $hyvaBaseTheme, $module)) {
-                            // We are investigating a magento template change that exists in a hyva base theme
-                            // This suggests that hyva is the originator of this template, not magento
-                            // We should only report this vendor/magento in non hyva based themes
-                            continue 2;
-                        }
-                    }
+            if (
+                $hyvaBase && !$patchEntryFileIsHyvaBased
+                && ($isMagentoSource || (!$sourceModule && !$patchEntryFileIsHyvaFallbackThemeBased))
+            ) {
+                // Magento can resolve the base theme back to the module itself. Only a theme file replaces it.
+                $resolved = $this->resolve($type, $name, $area, $hyvaBase, $module);
+                if ($resolved && $this->m2->getThemeArea($resolved) !== null) {
+                    continue;
                 }
             }
 
+            $hyvaFallback = $hyvaBase && $patchEntryFileIsHyvaFallbackThemeBased;
             // don't output the exact same file more than once
             // (can happen when you have multiple custom theme inheritance and when you don't overwrite a certain
             // file in the deepest theme)
@@ -154,10 +128,8 @@ class FrontendFilePhtml extends AbstractCheck
                 if (str_contains($path, 'vendor/magento/')) {
                     continue; // This is a magento file, do not report magento<->magento overrides
                 }
-                if (!in_array($path, $warnings, true)) {
-                    if (!str_ends_with($path, $this->patchEntry->getPath())) {
-                        $warnings[] = $path;
-                    }
+                if (!in_array($path, $warnings, true) && $this->isThemeOverride($path, $hyvaFallback)) {
+                    $warnings[] = $path;
                 }
             }
         }
@@ -179,7 +151,7 @@ class FrontendFilePhtml extends AbstractCheck
      * @param string $type
      * @param string $name
      * @param string $area
-     * @param \Magento\Theme\Model\Theme $theme
+     * @param \Magento\Framework\View\Design\ThemeInterface $theme
      * @param string $module
      * @return string|false
      */

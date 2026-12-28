@@ -65,6 +65,22 @@ php bin/patch-helper.php analyse /path/to/magento2/ --show-info
 
 Show all `INFO` level items, this can be a lot more output and give you a broader view of the system changes.
 
+### --include-disabled-modules
+
+```bash
+php bin/patch-helper.php audit /path/to/magento2/ --include-disabled-modules
+```
+
+Both `analyse` and `audit` skip modules explicitly disabled in `app/etc/config.php` by default. Use this flag to include their files and declarations without enabling them in Magento. Modules missing from the configuration remain eligible, including modules removed during an upgrade.
+
+### --ignore-info-paths
+
+```bash
+php bin/patch-helper.php analyse /path/to/magento2/ --show-info --ignore-info-paths=vendor/magento/,vendor/adobe/
+```
+
+Exclude INFO rows and their counts for a comma-separated list of project-relative files or directories. Warnings remain visible.
+
 ### --show-ignore
 
 ```
@@ -96,6 +112,13 @@ php bin/patch-helper.php analyse /path/to/magento2/ --vendor-namespaces Ampersan
 
 This option allows you to filter the results to only the defined list of namespaces. Useful when you only care about overrides in your project namespace.
 
+### --vendor-namespaces-ignore
+
+```bash
+php bin/patch-helper.php analyse /path/to/magento2/ --vendor-namespaces-ignore=Meta,Magefan
+```
+
+Exclude plugins, preferences and setup classes whose names start with any of the listed prefixes. Exclusions take precedence over `--vendor-namespaces`. For example, `--vendor-namespaces=Acme --vendor-namespaces-ignore='Acme\Legacy'` keeps other Acme classes visible.
 
 ### --sort-by-type
 

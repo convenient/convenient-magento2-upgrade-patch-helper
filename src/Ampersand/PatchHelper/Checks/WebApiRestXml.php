@@ -60,7 +60,7 @@ class WebApiRestXml extends AbstractCheck
                         foreach ($otherFiles as $otherFile) {
                             $this->warnings[$webApiRestType][] = "$otherFile ($identity)";
                         }
-                        unset($this->infos[$webApiRestType][$identity]);
+                        $this->removePromotedInfo($webApiRestType, $identity);
                         continue;
                     }
 

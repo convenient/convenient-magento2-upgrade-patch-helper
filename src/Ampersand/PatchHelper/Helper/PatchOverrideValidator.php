@@ -61,12 +61,14 @@ class PatchOverrideValidator
      * @param PatchEntry $patchEntry
      * @param string $appCodeFilepath
      * @param string[] $vendorNamespaces
+     * @param string[] $ignoredNamespaces
      */
     public function __construct(
         Magento2Instance $m2,
         PatchEntry $patchEntry,
         string $appCodeFilepath,
-        array $vendorNamespaces
+        array $vendorNamespaces,
+        array $ignoredNamespaces = []
     ) {
         $this->m2 = $m2;
         $this->patchEntry = $patchEntry;
@@ -237,7 +239,8 @@ class PatchOverrideValidator
                 $this->warnings,
                 $this->infos,
                 $this->ignored,
-                $vendorNamespaces
+                $vendorNamespaces,
+                $ignoredNamespaces
             ),
             new Checks\ClassPluginPhp(
                 $m2,
@@ -246,7 +249,8 @@ class PatchOverrideValidator
                 $this->warnings,
                 $this->infos,
                 $this->ignored,
-                $vendorNamespaces
+                $vendorNamespaces,
+                $ignoredNamespaces
             ),
             new Checks\DbSchemaXml(
                 $m2,
@@ -263,7 +267,8 @@ class PatchOverrideValidator
                 $this->warnings,
                 $this->infos,
                 $this->ignored,
-                $vendorNamespaces
+                $vendorNamespaces,
+                $ignoredNamespaces
             ),
             new Checks\SetupPatchSchemaPhp(
                 $m2,
@@ -272,7 +277,8 @@ class PatchOverrideValidator
                 $this->warnings,
                 $this->infos,
                 $this->ignored,
-                $vendorNamespaces
+                $vendorNamespaces,
+                $ignoredNamespaces
             ),
             new Checks\SetupScriptPhp(
                 $m2,
@@ -281,7 +287,8 @@ class PatchOverrideValidator
                 $this->warnings,
                 $this->infos,
                 $this->ignored,
-                $vendorNamespaces
+                $vendorNamespaces,
+                $ignoredNamespaces
             ),
             new Checks\ThemeViewXml(
                 $m2,
@@ -427,8 +434,10 @@ class PatchOverrideValidator
         if ($this->patchEntry->fileWasRemoved()) {
             return []; // There is no upgraded file for a three-way comparison.
         }
-        if (str_ends_with($this->vendorFilepath, '/etc/schema.graphqls') && $this->patchEntry->fileWasAdded()) {
-            return []; // A new schema can overlap another module without having an original to compare.
+        $isApiFile = str_ends_with($this->vendorFilepath, '/etc/schema.graphqls')
+            || str_ends_with($this->vendorFilepath, '/etc/webapi.xml');
+        if ($isApiFile && $this->patchEntry->fileWasAdded()) {
+            return []; // A new API file has no original to compare.
         }
 
         $projectDir = $this->m2->getMagentoRoot();
@@ -439,9 +448,9 @@ class PatchOverrideValidator
                     continue;
                 }
                 $toCheckFileOrClass = $warn;
-                if (str_starts_with($warnType, 'GraphQL ')) {
-                    // Several fields can point to the same schema. Diff the file once.
-                    $toCheckFileOrClass = preg_replace('/ \((Query|Mutation|Type) [^)]+\)$/', '', $warn);
+                if ($isApiFile) {
+                    // Several routes or fields can point to the same file. Diff the file once.
+                    $toCheckFileOrClass = preg_replace('/(\.xml|\.graphqls) \(.+\)$/', '$1', $warn);
                 }
                 if (in_array($warnType, [Checks::TYPE_PREFERENCE, Checks::TYPE_PREFERENCE_REMOVED])) {
                     try {
