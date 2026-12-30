@@ -144,16 +144,35 @@ class RemovedModuleTest extends \PHPUnit\Framework\TestCase
     }
 
     /** Register a global plugin without a preference for the removed target. */
-    private function declarePlugin(string $target, string $plugin): void
+    private function declarePlugin(string $target, string $plugin, array $areas = []): void
     {
         $this->magento->method('getListOfPathsToModules')->willReturn([]);
         $this->magento->method('getAreaConfig')->willReturn([
             'global' => [$target => ['plugins' => ['example' => ['instance' => $plugin]]]],
-        ]);
+        ] + $areas);
         $config = $this->getMockBuilder(\Magento\Framework\ObjectManager\ConfigInterface::class)
-            ->setMethods(['getPreference'])->getMock();
+            ->setMethods(['getPreference', 'getVirtualTypes'])->getMock();
         $config->method('getPreference')->willReturnArgument(0);
         $this->magento->method('getConfig')->willReturn($config);
+    }
+
+    public function testRemovedAdminActionRespectsAreaAndNamedDisable(): void
+    {
+        require_once BASE_DIR . '/dev/phpunit/unit/resources/checks/ClassPluginPhp/Actions.php';
+        $target = 'Example\Removed\Controller\Adminhtml\Order\Index';
+        $this->declarePlugin($target, 'Acme\Checkout\Plugin\Shared', [
+            'frontend' => [$target => ['plugins' => [
+                'storefront' => ['instance' => 'Acme\Checkout\Plugin\Storefront'],
+            ]]],
+            'adminhtml' => [$target => ['plugins' => [
+                'example' => ['disabled' => true],
+                'admin' => ['instance' => 'Acme\Checkout\Plugin\Admin'],
+            ]]],
+        ]);
+        $validator = $this->validateRemovedFile('Controller/Adminhtml/Order/Index.php');
+        $this->assertSame(['Plugin Disabled' => [
+            'Acme\Checkout\Plugin\Admin::afterExecute',
+        ]], $validator->getWarnings());
     }
 
     public function testRemovingAnImplementationDoesNotDisableTheInterfacePlugin(): void
@@ -269,7 +288,7 @@ class RemovedModuleTest extends \PHPUnit\Framework\TestCase
             ],
         ]);
         $config = $this->getMockBuilder(\Magento\Framework\ObjectManager\ConfigInterface::class)
-            ->setMethods(['getPreference'])->getMock();
+            ->setMethods(['getPreference', 'getVirtualTypes'])->getMock();
         $config->method('getPreference')->willReturn($preference);
         $this->magento->method('getConfig')->willReturn($config);
 

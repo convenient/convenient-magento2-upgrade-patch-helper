@@ -11,6 +11,7 @@ class InterceptablePhpFunctions
 {
     public const SIGNATURE = 'signature';
     public const RETURN_TYPE = 'return_type';
+    public const RETURN_TYPE_AND_BODY = 'return_type_and_body';
     public const BODY_ONLY = 'body_only';
 
     /** @var string */
@@ -102,7 +103,9 @@ class InterceptablePhpFunctions
             } elseif ($original[$key]['signature'] === $new[$key]['signature']) {
                 $functions[$key] = self::BODY_ONLY;
             } elseif ($original[$key]['params'] === $new[$key]['params']) {
-                $functions[$key] = self::RETURN_TYPE;
+                $oldBody = array_slice($original[$key]['code'], count($original[$key]['signature']));
+                $newBody = array_slice($new[$key]['code'], count($new[$key]['signature']));
+                $functions[$key] = $oldBody === $newBody ? self::RETURN_TYPE : self::RETURN_TYPE_AND_BODY;
             }
         }
         return $functions;
@@ -369,7 +372,8 @@ class InterceptablePhpFunctions
 
         for ($i = $lineNumber; $i >= 0; $i--) {
             $potentialFunctionDeclaration = trim($fileContents[$i]);
-            if (str_contains($potentialFunctionDeclaration, 'function')) {
+            // Skip anonymous functions so edits inside or after a closure reach the enclosing method.
+            if (preg_match('/\bfunction\b\s*&?\s*[a-zA-Z_\x80-\xff]/', $potentialFunctionDeclaration)) {
                 foreach ($phpLinesToSkip as $lineToSkip) {
                     if (str_starts_with($potentialFunctionDeclaration, $lineToSkip)) {
                         continue 2;

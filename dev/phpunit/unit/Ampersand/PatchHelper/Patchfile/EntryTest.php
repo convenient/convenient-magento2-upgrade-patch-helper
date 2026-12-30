@@ -15,6 +15,32 @@ class EntryTest extends \PHPUnit\Framework\TestCase
         $this->assertSame([], $patch->getFunctions());
     }
 
+    /**
+     * @testWith [3, "        $filter = function ($value): bool {", "body_only"]
+     *           [4, "            return $value >= 0;", "body_only"]
+     *           [6, "        return array_values(array_filter($items, $filter));", "body_only"]
+     *           [4, "            return $value > 0; // positive only", false]
+     */
+    public function testEditsInAndAfterClosureBelongToEnclosingMethod(int $line, string $replacement, $expected): void
+    {
+        $before = [
+            '<?php class Target {',
+            '    public function filterItems($items) {',
+            '        $filter = function ($value) {',
+            '            return $value > 0;',
+            '        };',
+            '        return array_filter($items, $filter);',
+            '    }',
+            '}',
+        ];
+        $after = $before;
+        $after[$line - 1] = $replacement;
+        $patch = new InterceptablePhpFunctions('Target.php', $after, $before, [
+            'original' => [$line => $before[$line - 1]], 'new' => [$line => $replacement],
+        ]);
+        $this->assertSame(['filteritems' => $expected], $patch->getFunctions());
+    }
+
     public function testMethodChangesPreserveSignaturesAndLiteralWhitespace(): void
     {
         $before = [
@@ -33,6 +59,20 @@ class EntryTest extends \PHPUnit\Framework\TestCase
             'new' => [4 => $after[3], 5 => $after[4]],
         ]);
         $this->assertSame(['render' => 'return_type', 'label' => 'body_only'], $patch->getFunctions());
+    }
+
+    /**
+     * @testWith ["return  $value;", "return_type"]
+     *           ["return trim($value);", "return_type_and_body"]
+     */
+    public function testReturnTypeChangeWithBodyEdit(string $body, string $expected): void
+    {
+        $before = ['<?php class Target {', '    public function render($value) { return $value; }', '}'];
+        $after = [$before[0], '    public function render($value): string { ' . $body . ' }', '}'];
+        $patch = new InterceptablePhpFunctions('Target.php', $after, $before, [
+            'original' => [2 => $before[1]], 'new' => [2 => $after[1]],
+        ]);
+        $this->assertSame(['render' => $expected], $patch->getFunctions());
     }
 
     public function testFilterPreservesMethodsOnlyInterceptableOnOneSide(): void

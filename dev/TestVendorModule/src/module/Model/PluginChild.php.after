@@ -1,0 +1,6 @@
+<?php
+namespace Ampersand\TestVendor\Model;
+
+final class PluginChild extends PluginParent
+{
+}

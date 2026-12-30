@@ -92,7 +92,7 @@ class AuditScannerTest extends \PHPUnit\Framework\TestCase
             ],
             'preferences' => ['Ampersand\TestVendor\Model\SomeClass' => '\Ampersand\Test\Model\ThirdPartyClass'],
         ]]);
-        $config = $this->getMockBuilder(stdClass::class)->addMethods(['getPreference'])->getMock();
+        $config = $this->getMockBuilder(stdClass::class)->addMethods(['getPreference', 'getVirtualTypes'])->getMock();
         $config->method('getPreference')->willReturnArgument(0);
         $magento->method('getConfig')->willReturn($config);
 

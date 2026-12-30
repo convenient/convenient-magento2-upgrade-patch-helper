@@ -6,4 +6,7 @@
         <type name="Magento\Framework\Stdlib\Cookie\PhpCookieManager">
                 <plugin name="examplePlugin" type="Ampersand\Test\Plugin\PhpCookieManager" />
         </type>
+        <type name="Ampersand\TestVendor\Api\ExampleInterface">
+                <plugin name="exampleGreeting" type="Ampersand\Test\Plugin\Greeting" />
+        </type>
 </config>

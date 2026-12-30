@@ -1,0 +1,12 @@
+<?php
+namespace Ampersand\TestVendor\Model;
+
+use Ampersand\TestVendor\Api\ExampleThreeInterface;
+
+class ExampleThree extends ExampleTwo implements ExampleThreeInterface
+{
+    public function goodbye(): bool
+    {
+        return true;
+    }
+}

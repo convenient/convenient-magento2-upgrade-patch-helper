@@ -431,13 +431,14 @@ class Entry
     /**
      * Read the deleted class without invoking its autoloader or executing original PHP.
      *
-     * @return array{ancestors: string[], parents: string[], methods: array<string, bool>}
+     * @return array{ancestors: string[], parents: string[], methods: array<string, bool>, missing: bool}
      */
     public function getRemovedPhpTarget(string $class, ?string $vendorFile = null): array
     {
         $path = $this->originalPathFor($vendorFile);
         $source = $path && is_file($path) ? file_get_contents($path) : '';
-        return InterceptablePhpFunctions::getDeclaredTarget($source, $class);
+        // Without the original source, we can't tell whether the parent or interface declared the method.
+        return InterceptablePhpFunctions::getDeclaredTarget($source, $class) + ['missing' => $source === ''];
     }
 
     /**

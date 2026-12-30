@@ -1,0 +1,7 @@
+<?php
+namespace Ampersand\TestVendor\Api;
+
+interface ExampleThreeInterface extends ExampleInterface
+{
+    public function goodbye(): bool;
+}

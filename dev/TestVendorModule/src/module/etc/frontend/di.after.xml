@@ -1,0 +1,16 @@
+<?xml version="1.0"?>
+<config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="urn:magento:framework:ObjectManager/etc/config.xsd">
+    <preference for="\Ampersand\TestVendor\Api\ExampleInterface" type="Ampersand\TestVendor\Model\Example" />
+    <preference for="Ampersand\TestVendor\Model\Example" type="frontendGreeting" />
+    <virtualType name="\frontendGreeting" type="primaryGreeting" />
+
+    <virtualType name="\paymentIframePlugin" type="primaryPaymentIframe" />
+    <type name="Magento\Payment\Block\Transparent\Iframe">
+        <plugin name="paymentIframe" type="paymentIframePlugin" />
+    </type>
+
+    <!-- The removed payment controllers share execute() through ActionInterface. -->
+    <type name="Magento\Authorizenet\Controller\Directpost\Payment">
+        <plugin name="paymentAction" type="Ampersand\Test\Plugin\RemovedTarget" />
+    </type>
+</config>

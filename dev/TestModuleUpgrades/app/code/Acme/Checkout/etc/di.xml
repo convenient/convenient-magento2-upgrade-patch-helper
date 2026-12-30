@@ -4,4 +4,7 @@
     <type name="Magento\Sales\Model\ResourceModel\Order\Collection">
         <plugin name="acme_collection_decorator" type="Acme\Checkout\Plugin\CollectionDecorator" sortOrder="30"/>
     </type>
+    <type name="Mollie\Payment\Plugin\Quote\Api\LimitMethodsForRecurringPayments">
+        <plugin name="acme_recurring_payment_filter" type="Acme\Checkout\Plugin\RecurringPaymentFilter"/>
+    </type>
 </config>

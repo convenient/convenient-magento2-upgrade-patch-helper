@@ -3,6 +3,7 @@
 +-------+--------------------------+------------------------------------------------------------------------------------------------------------------------------------+------------------------------------------------------------------------------------------------------------------------------------+
 | WARN  | Plugin                   | vendor/mollie/magento2/Block/Adminhtml/System/Config/Button/Selftest.php                                                           | Acme\Checkout\Plugin\ConfigFieldHint::afterRender                                                                                  |
 | WARN  | Plugin                   | vendor/mollie/magento2/Model/MollieConfigProvider.php                                                                              | Acme\Checkout\Plugin\PaymentMethodFilter::beforeGetActiveMethods                                                                   |
+| WARN  | Plugin                   | vendor/mollie/magento2/Plugin/Quote/Api/LimitMethodsForRecurringPayments.php                                                       | Acme\Checkout\Plugin\RecurringPaymentFilter::afterAfterGetList                                                                     |
 | INFO  | CSP added                | vendor/mollie/magento2/etc/csp_whitelist.xml                                                                                       | script-src/mollie-components-apple-pay                                                                                             |
 | INFO  | CSP added                | vendor/mollie/magento2/etc/csp_whitelist.xml                                                                                       | script-src/mollie-components-google-pay                                                                                            |
 | INFO  | DB schema added          | vendor/mollie/magento2/etc/db_schema.xml                                                                                           | mollie_payment_tracking                                                                                                            |
@@ -506,7 +507,7 @@
 | IGNR  | Plugin                   | vendor/mollie/magento2/Block/Adminhtml/System/Config/Button/DebugCheck.php                                                         | Acme\Checkout\Plugin\ConfigFieldHint::afterRender                                                                                  |
 | IGNR  | Plugin                   | vendor/mollie/magento2/Block/Adminhtml/System/Config/Button/VersionCheck.php                                                       | Acme\Checkout\Plugin\ConfigFieldHint::afterRender                                                                                  |
 +-------+--------------------------+------------------------------------------------------------------------------------------------------------------------------------+------------------------------------------------------------------------------------------------------------------------------------+
-WARN count: 2
+WARN count: 3
 INFO count: 500
 IGNORE count: 2
 For docs on each check see https://github.com/convenient/convenient-magento2-upgrade-patch-helper/blob/long-overdue-maintenance/docs/CHECKS_AVAILABLE.md
