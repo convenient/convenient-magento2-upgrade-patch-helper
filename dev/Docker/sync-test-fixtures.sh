@@ -102,7 +102,8 @@ destination_for_path() {
     fixture_root="${repository_root}/dev/${fixture_name}"
 
     reject_symlink_path "${repository_root}/${fixture_path}" || return 1
-    if [[ "$fixture_name" == TestModule && "$suffix" == app/* ]]; then
+    if [[ "$fixture_name" == TestModule && "$suffix" == app/* ]] ||
+        [[ "$ID" == m24nodb-module-upgrades && "$fixture_name" == TestModuleUpgrades && "$suffix" == app/code/* ]]; then
         destination="${instance_root}/${suffix}"
     elif [[ -f "${fixture_root}/composer.json" ]]; then
         package_name="$(package_destination "${fixture_root}/composer.json")" || return 1

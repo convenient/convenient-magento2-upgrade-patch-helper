@@ -75,6 +75,23 @@ services:
       - MAGE_TO=2.4.10-alpha1
       - NODB=1
       - WITH_HYVA=0
+  m24nodb-module-upgrades:
+    image: convenient/upgrade-patch-helper:php-2026-10-25
+    platform: linux/amd64
+    container_name: uphelper-m24nodb-module-upgrades
+    stdin_open: true
+    working_dir: /src/
+    volumes:
+      - ../../:/src/
+      - excludedvol:/src/dev/instances/
+    environment:
+      ID: m24nodb-module-upgrades
+      PHP_VERSION: "8.3"
+      MAGE_VERSION: "2.4.8"
+      NODB: "1"
+      # Composer package, original version, upgraded version
+      MODULE_UPGRADES: |
+        mollie/magento2 2.32.4 3.4.2
   m24:
     depends_on:
       - elasticsearch8

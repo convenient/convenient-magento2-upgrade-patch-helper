@@ -11,7 +11,11 @@ docker-up:       # Launch docker container
 	sleep 5
 
 docker-install:  # Prepare the 'manual' steps for running this tool
+ifeq ($(ENV),m24nodb-module-upgrades)
+	docker exec uphelper-$(ENV) ./dev/Docker/setup-module-upgrades-with-diff.sh
+else
 	docker exec uphelper-$(ENV) ./dev/Docker/setup-magento-with-diff.sh
+endif
 
 docker-test:     # Run tests inside container
 	docker exec -e PHPUNIT_ARGS='$(PHPUNIT_ARGS)'  uphelper-$(ENV) ./dev/Docker/run-phpunit-functional-tests.sh
@@ -25,6 +29,7 @@ docker-sync-fixtures: # Sync named existing or new fixture files into an already
 docker-stop-all-containers:     # Stop all upgrade helper docker containers
 	docker container stop uphelper-m24nodb || true
 	docker container stop uphelper-m24nodbnohyva || true
+	docker container stop uphelper-m24nodb-module-upgrades || true
 	docker container stop uphelper-m2451nodb || true
 	docker container stop uphelper-m24 || true
 	docker container stop uphelper-m23 || true
@@ -33,6 +38,7 @@ docker-stop-all-containers:     # Stop all upgrade helper docker containers
 	docker container stop uphelper-elasticsearch8 || true
 	docker container rm uphelper-m24nodb || true
 	docker container rm uphelper-m24nodbnohyva || true
+	docker container rm uphelper-m24nodb-module-upgrades || true
 	docker container rm uphelper-m2451nodb || true
 	docker container rm uphelper-m24 || true
 	docker container rm uphelper-m23 || true
@@ -42,14 +48,14 @@ docker-stop-all-containers:     # Stop all upgrade helper docker containers
 	docker volume rm docker_excludedvol || true
 
 docker-suspend-all-containers:  # Suspend all running upgrade helper docker containers
-	@for container in uphelper-m24nodb uphelper-m24nodbnohyva uphelper-m2451nodb uphelper-m24 uphelper-m23 uphelper-mysql57 uphelper-elasticsearch uphelper-elasticsearch8; do \
+	@for container in uphelper-m24nodb uphelper-m24nodbnohyva uphelper-m24nodb-module-upgrades uphelper-m2451nodb uphelper-m24 uphelper-m23 uphelper-mysql57 uphelper-elasticsearch uphelper-elasticsearch8; do \
 		if [ "$$(docker inspect -f '{{.State.Running}}' "$$container" 2>/dev/null)" = "true" ]; then \
 			docker container pause "$$container" || exit 1; \
 		fi; \
 	done
 
 docker-resume-all-containers:   # Resume suspended upgrade helper docker containers
-	@for container in uphelper-m24nodb uphelper-m24nodbnohyva uphelper-m2451nodb uphelper-m24 uphelper-m23 uphelper-mysql57 uphelper-elasticsearch uphelper-elasticsearch8; do \
+	@for container in uphelper-m24nodb uphelper-m24nodbnohyva uphelper-m24nodb-module-upgrades uphelper-m2451nodb uphelper-m24 uphelper-m23 uphelper-mysql57 uphelper-elasticsearch uphelper-elasticsearch8; do \
 		if [ "$$(docker inspect -f '{{.State.Paused}}' "$$container" 2>/dev/null)" = "true" ]; then \
 			docker container unpause "$$container" || exit 1; \
 		fi; \
