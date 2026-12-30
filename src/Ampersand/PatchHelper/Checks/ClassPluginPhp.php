@@ -111,10 +111,11 @@ class ClassPluginPhp extends AbstractCheck
                 if (!preg_match('/^(before|after|around)(.+)$/', $method, $matches)) {
                     continue;
                 }
-                if (empty($targetMethods[strtolower($matches[2])])) {
+                $name = strtolower($matches[2]);
+                if (!isset($targetMethods[$name])) {
                     continue;
                 }
-                if ($this->patchEntry->vendorChangeIsNotMeaningful()) {
+                if (!$targetMethods[$name]) {
                     $this->ignored[$type][] = "$plugin::$method";
                 } else {
                     $this->warnings[$type][] = "$plugin::$method";
@@ -149,7 +150,8 @@ class ClassPluginPhp extends AbstractCheck
                 }
             }
         }
-        return $methods;
+        // Keep excluded overrides until they have masked any interceptable parent method.
+        return array_filter($methods);
     }
 
     /** Resolve the parent's vendor path so the patch entry can read it from the original tree. */

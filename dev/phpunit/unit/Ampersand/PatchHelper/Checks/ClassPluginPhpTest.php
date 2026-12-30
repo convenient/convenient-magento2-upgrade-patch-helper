@@ -327,6 +327,31 @@ class ClassPluginPhpTest extends \PHPUnit\Framework\TestCase
         $this->assertSame(['Plugin Enabled' => ['Acme\Checkout\Plugin\Shared::aroundExecute']], $warnings);
     }
 
+    /**
+     * @testWith ["ProfileDates"]
+     *           ["BusinessLogicInterface"]
+     */
+    public function testConstructorChangeDoesNotPromoteWhitespaceInAnotherMethod(string $target): void
+    {
+        require_once $this->testResourcesDir . 'vendor/magento/module-adobe-ims/Model/ProfileDates.php';
+        $this->m2->method('getAreaConfig')->willReturn([
+            'global' => ["Magento\\AdobeIms\\Model\\$target" => [
+                'plugins' => ['dates' => ['instance' => 'Some_Plugin_Class']],
+            ]],
+        ]);
+        $entry = (new Reader($this->testResourcesDir . 'methods.patch'))->getFiles()[0];
+        $path = (new GetAppCodePathFromVendorPath($this->m2))->getAppCodePathFromVendorPath($entry);
+        $warnings = $infos = $ignored = [];
+        (new ClassPluginPhp($this->m2, $entry, $path, $warnings, $infos, $ignored, []))->check();
+
+        $this->assertSame([], $warnings);
+        $this->assertSame(['Plugin' => [
+            'Some_Plugin_Class::beforeGetUpdatedAt',
+            'Some_Plugin_Class::afterGetUpdatedAt',
+            'Some_Plugin_Class::aroundGetUpdatedAt',
+        ]], $ignored);
+    }
+
     /** A missing parent prevents reflection, but the patch still identifies the changed public method. */
     public function testDirectPluginsSurviveTargetAutoloadFailure(): void
     {

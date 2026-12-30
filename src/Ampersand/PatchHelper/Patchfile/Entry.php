@@ -70,7 +70,7 @@ class Entry
     private $notices = [];
 
     /**
-     * @var null|string[]
+     * @var array<string, string|false>|null
      */
     private $affectedPhpFunctions;
 
@@ -379,7 +379,7 @@ class Entry
     }
 
     /**
-     * @return string[]
+     * @return array<string, string|false> Affected method names, or false for cosmetic changes.
      * @throws PluginDetectionException
      */
     public function getAffectedInterceptablePhpFunctions()

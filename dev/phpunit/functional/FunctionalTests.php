@@ -268,7 +268,7 @@ class FunctionalTests extends \PHPUnit\Framework\TestCase
 
         $command = $this->generateAnalyseCommand(
             '/dev/instances/../instances/magentom24nodb-module-upgrades',
-            '--pad-table-columns 130 --sort-by-type --show-info --vendor-namespaces ' . escapeshellarg('Acme,Mollie\Payment\Setup\Patch')
+            '--pad-table-columns 130 --sort-by-type --show-info --show-ignore --vendor-namespaces ' . escapeshellarg('Acme,Mollie\Payment\Setup\Patch')
         );
         exec($command, $output, $return);
         $this->assertEquals(0, $return, "The return code of the command was not zero");
