@@ -32,7 +32,7 @@ class EntryTest extends \PHPUnit\Framework\TestCase
             'original' => [4 => $before[3], 5 => $before[4]],
             'new' => [4 => $after[3], 5 => $after[4]],
         ]);
-        $this->assertSame(['render' => 'render', 'label' => 'label'], $patch->getFunctions());
+        $this->assertSame(['render' => 'return_type', 'label' => 'body_only'], $patch->getFunctions());
     }
 
     public function testFilterPreservesMethodsOnlyInterceptableOnOneSide(): void
@@ -43,7 +43,20 @@ class EntryTest extends \PHPUnit\Framework\TestCase
             'original' => [2 => $before[1], 3 => $before[2]],
             'new' => [2 => $after[1], 3 => $after[2]],
         ]);
-        $this->assertSame(['newname' => 'newName', 'save' => 'save', 'oldname' => 'oldName'], $patch->getFunctions());
+        $this->assertSame(
+            ['newname' => 'signature', 'save' => 'signature', 'oldname' => 'signature'],
+            $patch->getFunctions()
+        );
+    }
+
+    public function testChangedParametersStillAffectInheritedHooks(): void
+    {
+        $before = ['<?php class Target {', '    public function save($data = array(), $id = null) {}', '}'];
+        $after = [$before[0], '    public function save($data = array()) {}', '}'];
+        $patch = new InterceptablePhpFunctions('Target.php', $after, $before, [
+            'original' => [2 => $before[1]], 'new' => [2 => $after[1]],
+        ]);
+        $this->assertSame(['save' => 'signature'], $patch->getFunctions());
     }
 
     public function testFormattingAndCommentsDoNotMaskAnotherMethodChange(): void
@@ -61,7 +74,7 @@ class EntryTest extends \PHPUnit\Framework\TestCase
             'original' => [2 => $before[1], 3 => $before[2]],
             'new' => [2 => $after[1], 3 => $after[2]],
         ]);
-        $this->assertSame(['render' => false, 'save' => 'save'], $patch->getFunctions());
+        $this->assertSame(['render' => false, 'save' => 'body_only'], $patch->getFunctions());
     }
 
     public function testPluginDetectionStillValidatesPatchLines(): void

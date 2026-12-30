@@ -156,16 +156,14 @@ class RemovedModuleTest extends \PHPUnit\Framework\TestCase
         $this->magento->method('getConfig')->willReturn($config);
     }
 
-    /** A deleted implementation can still inherit plugins from its original interface. */
-    public function testRemovedImplementationHasOnlyInterceptableInheritedHooks(): void
+    public function testRemovingAnImplementationDoesNotDisableTheInterfacePlugin(): void
     {
         require_once BASE_DIR . '/dev/phpunit/unit/resources/checks/ClassPluginPhp/Plugins.php';
         $plugin = 'Some_Plugin_Class_On_Created_Target';
         $this->declarePlugin('Example\Api\Contract', $plugin);
         $validator = $this->validateRemovedFile('Model/InheritedTarget.php');
-        $this->assertSame(['Plugin Disabled' => [
-            "$plugin::beforeGetUpdatedAt", "$plugin::afterGetUpdatedAt", "$plugin::aroundGetUpdatedAt",
-        ]], $validator->getWarnings());
+        $this->assertSame([], $validator->getWarnings());
+        $this->assertSame([], $validator->getInfos());
     }
 
     /** A direct plugin on a removed child still intercepts the original parent's public method. */

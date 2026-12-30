@@ -200,6 +200,11 @@ class ClassPluginPhpTest extends \PHPUnit\Framework\TestCase
             ->method('getAreaConfig')
             ->willReturn(
                 [
+                    'global' => [
+                        'Magento\AdobeIms\Model\BusinessLogicInterface' => [
+                            'plugins' => ['shared' => ['instance' => 'Some_Plugin_Class_On_Created_Target']],
+                        ],
+                    ],
                     'frontend' => [
                         'somePluginClassOnDeleteTarget' => [
                             'type' => 'Some_Plugin_Class_On_Created_Target'
@@ -272,15 +277,17 @@ class ClassPluginPhpTest extends \PHPUnit\Framework\TestCase
     public function testActionPluginsRespectAreaAndNamedDisables(string $action, bool $added): void
     {
         require_once $this->testResourcesDir . 'Actions.php';
-        $interface = \Magento\Framework\App\ActionInterface::class;
+        $target = $added
+            ? 'Magento\AdobeIms\Controller\\' . str_replace('/', '\\', $action)
+            : \Magento\Framework\App\ActionInterface::class;
         $this->m2->method('getAreaConfig')->willReturn([
-            'global' => [$interface => ['plugins' => [
+            'global' => [$target => ['plugins' => [
                 'shared' => ['instance' => 'Acme\Checkout\Plugin\Shared'],
             ]]],
-            'frontend' => [$interface => ['plugins' => [
+            'frontend' => [$target => ['plugins' => [
                 'storefront' => ['instance' => 'Acme\Checkout\Plugin\Storefront'],
             ]]],
-            'adminhtml' => [$interface => ['plugins' => [
+            'adminhtml' => [$target => ['plugins' => [
                 'shared' => ['disabled' => true],
                 'admin' => ['instance' => 'Acme\Checkout\Plugin\Admin'],
             ]]],
@@ -290,7 +297,7 @@ class ClassPluginPhpTest extends \PHPUnit\Framework\TestCase
             yield "vendor/magento/module-adobe-ims/Controller/$action.php";
         });
         $entry->method('fileWasAdded')->willReturn($added);
-        $entry->method('getAffectedInterceptablePhpFunctions')->willReturn(['execute' => 'execute']);
+        $entry->method('getAffectedInterceptablePhpFunctions')->willReturn(['execute' => 'signature']);
         $path = (new GetAppCodePathFromVendorPath($this->m2))->getAppCodePathFromVendorPath($entry);
         $warnings = $infos = $ignored = [];
         (new ClassPluginPhp($this->m2, $entry, $path, $warnings, $infos, $ignored, ['Acme']))->check();
@@ -310,7 +317,7 @@ class ClassPluginPhpTest extends \PHPUnit\Framework\TestCase
             'frontend' => [],
             'account' => [
                 'instanceTypes' => ['accountPlugin' => 'Acme\Checkout\Plugin\Shared'],
-                'Magento\Framework\App\ActionInterface' => ['plugins' => [
+                'Magento\AdobeIms\Controller\Account\Index' => ['plugins' => [
                     'account' => ['instance' => 'accountPlugin'],
                 ]],
             ],
@@ -452,9 +459,10 @@ class ClassPluginPhpTest extends \PHPUnit\Framework\TestCase
      */
     public function testTraitHooksWhenClassBecomesFinalOrIsRemoved(string $modifier, bool $removed): void
     {
+        $target = $removed ? 'FinalBusinessLogic' : 'BusinessLogicInterface';
         $this->m2->method('getAreaConfig')->willReturn([
             'global' => [
-                'Magento\AdobeIms\Model\BusinessLogicInterface' => [
+                "Magento\\AdobeIms\\Model\\$target" => [
                     'plugins' => ['example' => ['instance' => 'Some_Plugin_Class']],
                 ],
             ],
@@ -471,7 +479,7 @@ class ClassPluginPhpTest extends \PHPUnit\Framework\TestCase
                 : "<?php {$modifier}class FinalBusinessLogic implements BusinessLogicInterface { use Timestamps; }";
             return InterceptablePhpFunctions::getDeclaredTarget($source, $class);
         });
-        $entry->method('getAffectedInterceptablePhpFunctions')->willReturn(['getupdatedat' => 'getUpdatedAt']);
+        $entry->method('getAffectedInterceptablePhpFunctions')->willReturn(['getupdatedat' => 'signature']);
         $path = (new GetAppCodePathFromVendorPath($this->m2))->getAppCodePathFromVendorPath($entry);
         $warnings = $infos = $ignored = [];
         (new ClassPluginPhp($this->m2, $entry, $path, $warnings, $infos, $ignored, []))->check();
@@ -482,8 +490,13 @@ class ClassPluginPhpTest extends \PHPUnit\Framework\TestCase
         ]], $warnings);
     }
 
-    /** The second interface overrides the first plugin and the class disables another by name. */
-    public function testCreatedClassInheritsAnInterfacePlugin(): void
+    /**
+     * Neither an upgrade nor an audit should repeat an interface plugin on each implementation.
+     *
+     * @testWith [true]
+     *           [false]
+     */
+    public function testInheritedPluginOnNewImplementation(bool $audit): void
     {
         $this->m2->method('getAreaConfig')->willReturn([
             'global' => [
@@ -507,15 +520,16 @@ class ClassPluginPhpTest extends \PHPUnit\Framework\TestCase
             ],
         ]);
         $entry = (new Reader($this->testResourcesDir . 'vendor.patch'))->getFiles()[2];
+        if ($audit) {
+            $entry = new \Ampersand\PatchHelper\Patchfile\Entry($this->testResourcesDir, $entry->getPath(), '');
+        }
         $path = (new GetAppCodePathFromVendorPath($this->m2))->getAppCodePathFromVendorPath($entry);
         $warnings = $infos = $ignored = [];
         (new ClassPluginPhp($this->m2, $entry, $path, $warnings, $infos, $ignored, []))->check();
 
-        $this->assertSame(['Plugin Enabled' => [
-            'Some_Plugin_Class_On_Created_Target::beforeGetUpdatedAt',
-            'Some_Plugin_Class_On_Created_Target::afterGetUpdatedAt',
-            'Some_Plugin_Class_On_Created_Target::aroundGetUpdatedAt',
-        ]], $warnings);
+        $this->assertSame([], $warnings);
+        $this->assertSame([], $infos);
+        $this->assertSame([], $ignored);
         $this->assertSame([
             'Could not inspect plugin UnresolvedTestPlugin for Magento\AdobeIms\Model\NewBusinessLogic: '
                 . 'class could not be loaded.',

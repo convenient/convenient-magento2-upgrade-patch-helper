@@ -106,7 +106,7 @@ class ClassPluginPhp extends AbstractCheck
         }
 
         // Match before, after and around hooks to the affected public methods on the target.
-        foreach ($plugins as $plugin) {
+        foreach ($plugins as $plugin => $direct) {
             foreach ($this->getPluginMethods($plugin, $class) as $method) {
                 if (!preg_match('/^(before|after|around)(.+)$/', $method, $matches)) {
                     continue;
@@ -115,7 +115,15 @@ class ClassPluginPhp extends AbstractCheck
                 if (!isset($targetMethods[$name])) {
                     continue;
                 }
-                if (!$targetMethods[$name]) {
+                $change = $targetMethods[$name];
+                if (!$direct && ($added || $removed || $change === InterceptablePhpFunctions::BODY_ONLY)) {
+                    continue;
+                }
+                // Before hooks never receive the result.
+                if (!$direct && $matches[1] === 'before' && $change === InterceptablePhpFunctions::RETURN_TYPE) {
+                    continue;
+                }
+                if (!$change) {
                     $this->ignored[$type][] = "$plugin::$method";
                 } else {
                     $this->warnings[$type][] = "$plugin::$method";
@@ -199,7 +207,9 @@ class ClassPluginPhp extends AbstractCheck
      * Magento's ActionList expands underscores into nested namespaces (product_compare becomes Product\Compare).
      * The backend router prefixes the controller path with Adminhtml.
      *
+     * @param string $class Fully qualified controller class name
      * @param array<string, array<string, mixed>> $areas
+     * @return string|null The inferred area code, or null when the area is unknown.
      */
     private function getActionArea(string $class, array $areas): ?string
     {
@@ -223,13 +233,14 @@ class ClassPluginPhp extends AbstractCheck
      * Merge declarations by plugin name in each area so a child can override or disable an inherited plugin.
      * Report the same plugin class only once when it applies in multiple areas.
      *
-     * @param string[] $types
+     * @param string[] $types Ancestors followed by the target class or interface
      * @param array<string, array<string, mixed>> $areas
      * @param string|null $actionArea
-     * @return string[]
+     * @return array<string, bool> True for each plugin class registered directly on the target.
      */
     private function getPluginClasses(array $types, array $areas, ?string $actionArea): array
     {
+        $class = end($types);
         $plugins = [];
         $global = $areas['global'] ?? [];
         if ($actionArea !== null) {
@@ -242,14 +253,12 @@ class ClassPluginPhp extends AbstractCheck
         }
         foreach ($areas as $area => $config) {
             $declarations = [];
+            $areaPlugins = [];
             foreach ($types as $type) {
-                $declarations = array_replace_recursive(
-                    $declarations,
-                    $globalPlugins[$type],
-                    $area === 'global' ? [] : $this->getDeclarations($type, $config)
-                );
+                $areaPlugins[$type] = $area === 'global' ? [] : $this->getDeclarations($type, $config);
+                $declarations = array_replace_recursive($declarations, $globalPlugins[$type], $areaPlugins[$type]);
             }
-            foreach ($declarations as $declaration) {
+            foreach ($declarations as $name => $declaration) {
                 if (!empty($declaration['disabled']) || !isset($declaration['instance'])) {
                     continue;
                 }
@@ -261,11 +270,14 @@ class ClassPluginPhp extends AbstractCheck
                     continue;
                 }
                 if ($this->matchesNamespace($plugin)) {
-                    $plugins[$plugin] = $plugin;
+                    // Prefer direct plugins over inherited ones.
+                    $plugins[$plugin] = !empty($plugins[$plugin])
+                        || isset($globalPlugins[$class][$name]['instance'])
+                        || isset($areaPlugins[$class][$name]['instance']);
                 }
             }
         }
-        return array_values($plugins);
+        return $plugins;
     }
 
     /**

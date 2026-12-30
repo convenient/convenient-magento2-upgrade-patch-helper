@@ -9,6 +9,10 @@ use Ampersand\PatchHelper\Exception\PluginDetectionException;
  */
 class InterceptablePhpFunctions
 {
+    public const SIGNATURE = 'signature';
+    public const RETURN_TYPE = 'return_type';
+    public const BODY_ONLY = 'body_only';
+
     /** @var string */
     private $filePath;
 
@@ -41,7 +45,7 @@ class InterceptablePhpFunctions
     /**
      * Find affected public methods on both sides of the patch, then check whether each method changed.
      *
-     * @return array<string, string|false> Method name for a real change, false for a cosmetic edit.
+     * @return array<string, string|false> Change by method name, or false for a cosmetic edit.
      * @throws PluginDetectionException
      */
     public function getFunctions()
@@ -62,7 +66,7 @@ class InterceptablePhpFunctions
                 $visibility = trim($affectedFunction[0]);
                 $name = ltrim(trim($affectedFunction[1]), '&');
                 if ($visibility === 'public' && self::isInterceptableName($name)) {
-                    $functions[strtolower($name)] = $name;
+                    $functions[strtolower($name)] = self::SIGNATURE;
                 }
             }
         }
@@ -95,6 +99,10 @@ class InterceptablePhpFunctions
                 unset($functions[$key]);
             } elseif ($original[$key]['code'] === $new[$key]['code']) {
                 $functions[$key] = false;
+            } elseif ($original[$key]['signature'] === $new[$key]['signature']) {
+                $functions[$key] = self::BODY_ONLY;
+            } elseif ($original[$key]['params'] === $new[$key]['params']) {
+                $functions[$key] = self::RETURN_TYPE;
             }
         }
         return $functions;
@@ -143,7 +151,7 @@ class InterceptablePhpFunctions
      * @param string $source PHP source to inspect
      * @param string $class Name of the class, interface or trait to inspect
      * @param bool $readMethods Set to false when only the declared ancestors are needed
-     * @param array<string, array{source: string, code: string[]}>|null $bodies
+     * @param array<string, array{source: string, code: string[], params: string[], signature: string[]}>|null $bodies
      * @return array{ancestors: string[], parents: string[], methods: array<string, bool>}
      */
     public static function getDeclaredTarget(
@@ -228,7 +236,7 @@ class InterceptablePhpFunctions
      * @param array<int, array<int, int|string>|string> $tokens
      * @param int $start
      * @param string[] $traits
-     * @param array<string, array{source: string, code: string[]}>|null $bodies
+     * @param array<string, array{source: string, code: string[], params: string[], signature: string[]}>|null $bodies
      * @return array<string, bool>
      */
     private static function getDeclaredMethods(array $tokens, int $start, array &$traits, ?array &$bodies): array
@@ -291,21 +299,39 @@ class InterceptablePhpFunctions
      * @param array<int, array<int, int|string>|string> $tokens
      * @param int $first Index of the first token in the method declaration
      * @param int $last Index of the closing brace or terminating semicolon
-     * @return array{source: string, code: string[]}
+     * @return array{source: string, code: string[], params: string[], signature: string[]}
      */
     private static function getMethodContents(array $tokens, int $first, int $last): array
     {
         $source = '';
         $code = [];
+        $depth = 0;
         for ($i = $first; $i <= $last; $i++) {
             $token = $tokens[$i];
             $text = is_array($token) ? $token[1] : $token;
             $source .= $text;
+            // Ignore colons inside default parameter values when looking for the return type.
+            if (!isset($signature)) {
+                if ($token === '(') {
+                    $depth++;
+                } elseif ($token === ')') {
+                    $depth--;
+                } elseif ($token === ':' && $depth === 0) {
+                    $params = $code;
+                } elseif ($token === '{' || $token === ';') {
+                    $signature = $code;
+                }
+            }
             if (!in_array($token[0], [T_WHITESPACE, T_COMMENT, T_DOC_COMMENT], true)) {
                 $code[] = $text;
             }
         }
-        return ['source' => $source, 'code' => $code];
+        return [
+            'source' => $source,
+            'code' => $code,
+            'params' => $params ?? $signature ?? $code,
+            'signature' => $signature ?? $code,
+        ];
     }
 
     /**

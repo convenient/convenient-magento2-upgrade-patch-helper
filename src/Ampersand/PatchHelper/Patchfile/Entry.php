@@ -379,7 +379,7 @@ class Entry
     }
 
     /**
-     * @return array<string, string|false> Affected method names, or false for cosmetic changes.
+     * @return array<string, string|false> Change by method name, or false for cosmetic changes.
      * @throws PluginDetectionException
      */
     public function getAffectedInterceptablePhpFunctions()

@@ -430,7 +430,7 @@ class FunctionalTests extends \PHPUnit\Framework\TestCase
         $patch = $this->fileGetContents("$project/vendor_files_to_check.patch");
         $this->assertStringContainsString("$module/etc/schema.graphqls", $patch);
         $this->assertStringContainsString("$module/etc/indexer.xml", $patch);
-        $this->assertStringContainsString("$module/Model/InheritedPluginTarget.php", $patch);
+        $this->assertStringNotContainsString("$module/Model/InheritedPluginTarget.php", $patch);
         $this->assertStringNotContainsString("$module/etc/queue_consumer.xml", $patch);
         $this->assertStringNotContainsString("$module/Model/SomeClass.php", $patch);
         $this->assertStringNotContainsString("$module/Setup/", $patch);
