@@ -4,6 +4,8 @@ namespace Ampersand\PatchHelper\Checks;
 
 use Ampersand\PatchHelper\Checks;
 use Ampersand\PatchHelper\Patchfile\Entry\InterceptablePhpFunctions;
+use Magento\Framework\App\ActionInterface;
+use Magento\Framework\App\Area;
 use Magento\Framework\ObjectManager\NoninterceptableInterface;
 
 /**
@@ -73,7 +75,10 @@ class ClassPluginPhp extends AbstractCheck
         if (in_array(NoninterceptableInterface::class, $ancestors, true)) {
             return;
         }
-        $plugins = $this->getPluginClasses(array_merge($ancestors, [$class]), $areas);
+        $actionArea = $target && $target->isInstantiable() && in_array(ActionInterface::class, $ancestors, true)
+            ? $this->getActionArea($class, $areas)
+            : null;
+        $plugins = $this->getPluginClasses(array_merge($ancestors, [$class]), $areas, $actionArea);
         if (!$plugins) {
             return;
         }
@@ -186,17 +191,49 @@ class ClassPluginPhp extends AbstractCheck
     }
 
     /**
+     * Infer whether a controller runs on the storefront or in the admin so we only check plugins
+     * that apply there. If the class name is ambiguous, return null to keep checking all areas.
+     *
+     * Magento's ActionList expands underscores into nested namespaces (product_compare becomes Product\Compare).
+     * The backend router prefixes the controller path with Adminhtml.
+     *
+     * @param array<string, array<string, mixed>> $areas
+     */
+    private function getActionArea(string $class, array $areas): ?string
+    {
+        $parts = explode('\\', $class);
+        if (count($parts) < 5) {
+            return null;
+        }
+        [, , $directory, $prefix] = $parts;
+        if ($directory !== 'Controller') {
+            return null;
+        }
+        $prefix = strtolower($prefix);
+        if ($prefix === Area::AREA_ADMINHTML) {
+            return Area::AREA_ADMINHTML;
+        }
+        // A registered custom area could be using its own router prefix.
+        return isset($areas[$prefix]) ? null : Area::AREA_FRONTEND;
+    }
+
+    /**
      * Merge declarations by plugin name in each area so a child can override or disable an inherited plugin.
      * Report the same plugin class only once when it applies in multiple areas.
      *
      * @param string[] $types
      * @param array<string, array<string, mixed>> $areas
+     * @param string|null $actionArea
      * @return string[]
      */
-    private function getPluginClasses(array $types, array $areas): array
+    private function getPluginClasses(array $types, array $areas, ?string $actionArea): array
     {
         $plugins = [];
         $global = $areas['global'] ?? [];
+        if ($actionArea !== null) {
+            // Merge global declarations into the action's area only. A separate global pass undoes named disables.
+            $areas = [$actionArea => $areas[$actionArea] ?? []];
+        }
         $globalPlugins = [];
         foreach ($types as $type) {
             $globalPlugins[$type] = $this->getDeclarations($type, $global);

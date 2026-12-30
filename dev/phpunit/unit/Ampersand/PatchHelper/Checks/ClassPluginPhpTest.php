@@ -261,6 +261,72 @@ class ClassPluginPhpTest extends \PHPUnit\Framework\TestCase
         $this->assertEquals($expectedWarnings, $warnings);
     }
 
+    /**
+     * @testWith ["Account/Index", false]
+     *           ["Account/Index", true]
+     *           ["Product/Compare/Add", false]
+     *           ["Product/Compare/Add", true]
+     *           ["Adminhtml/Account/Index", false]
+     *           ["Adminhtml/Account/Index", true]
+     */
+    public function testActionPluginsRespectAreaAndNamedDisables(string $action, bool $added): void
+    {
+        require_once $this->testResourcesDir . 'Actions.php';
+        $interface = \Magento\Framework\App\ActionInterface::class;
+        $this->m2->method('getAreaConfig')->willReturn([
+            'global' => [$interface => ['plugins' => [
+                'shared' => ['instance' => 'Acme\Checkout\Plugin\Shared'],
+            ]]],
+            'frontend' => [$interface => ['plugins' => [
+                'storefront' => ['instance' => 'Acme\Checkout\Plugin\Storefront'],
+            ]]],
+            'adminhtml' => [$interface => ['plugins' => [
+                'shared' => ['disabled' => true],
+                'admin' => ['instance' => 'Acme\Checkout\Plugin\Admin'],
+            ]]],
+        ]);
+        $entry = $this->createMock(\Ampersand\PatchHelper\Patchfile\Entry::class);
+        $entry->method('getLookupPaths')->willReturnCallback(static function () use ($action) {
+            yield "vendor/magento/module-adobe-ims/Controller/$action.php";
+        });
+        $entry->method('fileWasAdded')->willReturn($added);
+        $entry->method('getAffectedInterceptablePhpFunctions')->willReturn(['execute' => 'execute']);
+        $path = (new GetAppCodePathFromVendorPath($this->m2))->getAppCodePathFromVendorPath($entry);
+        $warnings = $infos = $ignored = [];
+        (new ClassPluginPhp($this->m2, $entry, $path, $warnings, $infos, $ignored, ['Acme']))->check();
+
+        $expected = $action === 'Adminhtml/Account/Index' ? ['Acme\Checkout\Plugin\Admin::afterExecute'] : [
+            'Acme\Checkout\Plugin\Shared::aroundExecute',
+            'Acme\Checkout\Plugin\Storefront::beforeExecute',
+        ];
+        $this->assertSame([$added ? 'Plugin Enabled' : 'Plugin' => $expected], $warnings);
+        $this->assertSame([], $infos);
+    }
+
+    public function testCustomAreaPrefixDoesNotImplyStorefront(): void
+    {
+        require_once $this->testResourcesDir . 'Actions.php';
+        $this->m2->method('getAreaConfig')->willReturn([
+            'frontend' => [],
+            'account' => [
+                'instanceTypes' => ['accountPlugin' => 'Acme\Checkout\Plugin\Shared'],
+                'Magento\Framework\App\ActionInterface' => ['plugins' => [
+                    'account' => ['instance' => 'accountPlugin'],
+                ]],
+            ],
+        ]);
+        $entry = $this->createMock(\Ampersand\PatchHelper\Patchfile\Entry::class);
+        $entry->method('getLookupPaths')->willReturnCallback(static function () {
+            yield 'vendor/magento/module-adobe-ims/Controller/Account/Index.php';
+        });
+        $entry->method('fileWasAdded')->willReturn(true);
+        $path = (new GetAppCodePathFromVendorPath($this->m2))->getAppCodePathFromVendorPath($entry);
+        $warnings = $infos = $ignored = [];
+        (new ClassPluginPhp($this->m2, $entry, $path, $warnings, $infos, $ignored, ['Acme']))->check();
+
+        $this->assertSame(['Plugin Enabled' => ['Acme\Checkout\Plugin\Shared::aroundExecute']], $warnings);
+    }
+
     /** A missing parent prevents reflection, but the patch still identifies the changed public method. */
     public function testDirectPluginsSurviveTargetAutoloadFailure(): void
     {
