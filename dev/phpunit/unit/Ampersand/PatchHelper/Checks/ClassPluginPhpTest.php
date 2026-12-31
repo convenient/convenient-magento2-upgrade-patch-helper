@@ -615,8 +615,11 @@ class ClassPluginPhpTest extends \PHPUnit\Framework\TestCase
             yield $entry->getPath();
         });
         $entry->method('fileWasRemoved')->willReturn($removed);
+        $reads = [];
         $entry->method('getRemovedPhpTarget')->willReturnCallback(
-            static function (string $class) {
+            function (string $class) use (&$reads) {
+                $this->assertArrayNotHasKey($class, $reads, "Read the original declaration twice for $class");
+                $reads[$class] = true;
                 $source = [
                     'Magento\AdobeIms\Model\FinalBusinessLogic' =>
                         '<?php class FinalBusinessLogic extends Profile implements OtherContract { public function someOtherFunction() {} }',

@@ -3,6 +3,7 @@
 namespace Ampersand\PatchHelper\Checks;
 
 use Ampersand\PatchHelper\Checks;
+use Ampersand\PatchHelper\Helper\Magento2Instance\PluginConfiguration;
 use Ampersand\PatchHelper\Patchfile\Entry\InterceptablePhpFunctions;
 use Magento\Framework\App\ActionInterface;
 use Magento\Framework\App\Area;
@@ -22,6 +23,13 @@ use Magento\Framework\ObjectManager\NoninterceptableInterface;
  */
 class ClassPluginPhp extends AbstractCheck
 {
+    /**
+     * @var array<string, array<string, array{
+     *     ancestors: string[], parents: string[], methods: array<string, bool>, missing: bool
+     * }>>
+     */
+    private $declarations = [];
+
     /**
      * @return bool
      */
@@ -45,11 +53,12 @@ class ClassPluginPhp extends AbstractCheck
             return;
         }
 
+        $config = new PluginConfiguration($this->m2);
         $original = $removed ? $this->patchEntry->getRemovedPhpTarget($class) : null;
         $ancestors = $original['ancestors'] ?? [];
         if (!$removed && !class_exists($class, false) && !interface_exists($class, false)) {
             $ancestors = $this->patchEntry->getDeclaredPhpAncestors($class);
-            if (!$ancestors && !$this->hasDirectPlugins($class, $areas)) {
+            if (!$ancestors && !$config->hasDirectPlugins($class)) {
                 // A newly final class can drop the parent that supplied its plugin in the same upgrade.
                 $previous = $this->patchEntry->fileWasModified()
                     ? $this->patchEntry->getRemovedPhpTarget($class) : null;
@@ -90,7 +99,16 @@ class ClassPluginPhp extends AbstractCheck
             && in_array(ActionInterface::class, $ancestors, true)
             ? $this->getActionArea($class, $areas)
             : null;
-        $plugins = $this->getPluginClasses(array_merge($ancestors, [$class]), $areas, $actionArea);
+        $plugins = $config->getPluginClasses(array_merge($ancestors, [$class]), $actionArea);
+        // Filter concrete plugin classes after resolving virtual types, before reporting any load errors.
+        foreach (array_keys($plugins) as $plugin) {
+            if (
+                (!$this->vendorNamespaces && str_starts_with($plugin, 'Magento'))
+                || !$this->matchesNamespace($plugin)
+            ) {
+                unset($plugins[$plugin]);
+            }
+        }
         if (!$plugins) {
             return;
         }
@@ -129,46 +147,13 @@ class ClassPluginPhp extends AbstractCheck
                     continue;
                 }
                 $change = $targetMethods[$name];
-                if (!$direct && ($added || $removed)) {
-                    // One registration can expose a new hook even if another already declares the method.
-                    $implementationOnly = false;
-                    foreach (array_keys($registrations) as $owner) {
-                        if ($removed) {
-                            // The registered type may have changed or disappeared in the upgrade too.
-                            $path = $this->getParentVendorPath($class, $this->patchEntry->getPath(), $owner);
-                            if ($path === null) {
-                                continue;
-                            }
-                            $source = $this->patchEntry->getRemovedPhpTarget($owner, $path);
-                            if (
-                                !empty($source['missing'])
-                                || isset($this->getRemovedMethods($owner, $path, $source, true)[$name])
-                            ) {
-                                continue;
-                            }
-                        } elseif (method_exists($owner, $name) && (new \ReflectionMethod($owner, $name))->isPublic()) {
-                            continue;
-                        }
-                        $implementationOnly = true;
-                        break;
-                    }
-                    if (!$implementationOnly) {
+                if (!$direct) {
+                    $report = $added || $removed
+                        ? $this->isImplementationOnly($class, $registrations, $name, $removed)
+                        : $this->shouldReportInheritedChange($class, $registrations, $matches[1], $change, $config);
+                    if (!$report) {
                         continue;
                     }
-                }
-                // For a before hook, only the body matters when the return type also changes.
-                if ($matches[1] === 'before' && $change === InterceptablePhpFunctions::RETURN_TYPE_AND_BODY) {
-                    $change = InterceptablePhpFunctions::BODY_ONLY;
-                }
-                if (
-                    !$direct && $change === InterceptablePhpFunctions::BODY_ONLY
-                    && !$this->isPreferredImplementation($class, $registrations, $areas)
-                ) {
-                    continue;
-                }
-                // Before hooks never receive the result.
-                if (!$direct && $matches[1] === 'before' && $change === InterceptablePhpFunctions::RETURN_TYPE) {
-                    continue;
                 }
                 if (!$change) {
                     $this->ignored[$type][] = "$plugin::$method";
@@ -180,41 +165,81 @@ class ClassPluginPhp extends AbstractCheck
     }
 
     /**
-     * Check whether Magento selects this implementation in an area where the inherited plugin applies.
+     * Check whether the implementation exposes a method missing from at least one registered type.
      *
-     * @param string $class Changed class
+     * @param string $class
      * @param array<string, string[]> $registrations Active areas by registration type
-     * @param array<string, array<string, mixed>> $areas
+     * @param string $name
+     * @param bool $removed
      * @return bool
      */
-    private function isPreferredImplementation(string $class, array $registrations, array $areas): bool
+    private function isImplementationOnly(string $class, array $registrations, string $name, bool $removed): bool
     {
-        $global = $this->m2->getConfig()->getPreferences();
-        foreach ($registrations as $owner => $scopes) {
-            foreach ($scopes as $area) {
-                $preferences = $areas[$area]['preferences'] ?? [];
-                $preference = $owner;
-                $seen = [];
-                // Each link can override a global preference in this area.
-                while (!isset($seen[$preference])) {
-                    $seen[$preference] = true;
-                    $next = $this->getDiType($preference, $preferences) ?? $global[$preference] ?? null;
-                    if (!$next) {
-                        $preference = $this->resolveVirtualType(
-                            $preference,
-                            $areas[$area] ?? [],
-                            $areas['global'] ?? []
-                        );
-                        if ($preference === $class || $preference === "$class\\Interceptor") {
-                            return true;
-                        }
-                        break;
-                    }
-                    $preference = ltrim($next, '\\');
+        foreach (array_keys($registrations) as $owner) {
+            if ($removed) {
+                // The registered type may have changed or disappeared in the upgrade too.
+                $path = $this->getParentVendorPath($class, $this->patchEntry->getPath(), $owner);
+                if ($path === null) {
+                    continue;
                 }
+                $source = $this->getOriginalDeclaration($owner, $path);
+                if (
+                    !empty($source['missing'])
+                    || isset($this->getRemovedMethods($owner, $path, $source, true)[$name])
+                ) {
+                    continue;
+                }
+            } elseif (method_exists($owner, $name) && (new \ReflectionMethod($owner, $name))->isPublic()) {
+                continue;
             }
+            return true;
         }
         return false;
+    }
+
+    /**
+     * Decide whether a change to an existing implementation affects an inherited hook.
+     *
+     * @param string $class
+     * @param array<string, string[]> $registrations Active areas by registration type
+     * @param string $hook
+     * @param string|bool $change
+     * @param PluginConfiguration $config
+     * @return bool
+     */
+    private function shouldReportInheritedChange(
+        string $class,
+        array $registrations,
+        string $hook,
+        $change,
+        PluginConfiguration $config
+    ): bool {
+        // Before hooks never receive the result, so only the body matters when both change.
+        if ($hook === 'before') {
+            if ($change === InterceptablePhpFunctions::RETURN_TYPE) {
+                return false;
+            }
+            if ($change === InterceptablePhpFunctions::RETURN_TYPE_AND_BODY) {
+                $change = InterceptablePhpFunctions::BODY_ONLY;
+            }
+        }
+        return $change !== InterceptablePhpFunctions::BODY_ONLY
+            || $config->isPreferredImplementation($class, $registrations);
+    }
+
+    /**
+     * Reuse the same original declaration when checking ancestry and inherited methods.
+     *
+     * @param string $class
+     * @param string $file
+     * @return array{ancestors: string[], parents: string[], methods: array<string, bool>, missing: bool}
+     */
+    private function getOriginalDeclaration(string $class, string $file): array
+    {
+        if (!isset($this->declarations[$file][$class])) {
+            $this->declarations[$file][$class] = $this->patchEntry->getRemovedPhpTarget($class, $file);
+        }
+        return $this->declarations[$file][$class];
     }
 
     /**
@@ -242,7 +267,7 @@ class ClassPluginPhp extends AbstractCheck
             }
             $path = $this->getParentVendorPath($class, $file, $parent);
             if ($path !== null) {
-                $target = $this->patchEntry->getRemovedPhpTarget($parent, $path);
+                $target = $this->getOriginalDeclaration($parent, $path);
                 $nextBase = $parent === $base ? ($target['parents'][0] ?? null) : null;
                 $inherited = $this->getOriginalAncestors($parent, $path, $target['ancestors'], $nextBase, $seen);
                 if ($parent === $base) {
@@ -284,7 +309,7 @@ class ClassPluginPhp extends AbstractCheck
                 $seen[$parent] = true;
                 $path = $this->getParentVendorPath($class, $file, $parent);
                 if ($path !== null) {
-                    $pending[] = [$parent, $path, $this->patchEntry->getRemovedPhpTarget($parent, $path)];
+                    $pending[] = [$parent, $path, $this->getOriginalDeclaration($parent, $path)];
                 }
             }
         }
@@ -310,24 +335,6 @@ class ClassPluginPhp extends AbstractCheck
                 ?: array_search(strtolower("$vendor/$module"), $this->m2->getListOfPathsToLibrarys(), true);
         }
         return $root && str_starts_with($root, 'vendor/') ? $root . $relative . '.php' : null;
-    }
-
-    /**
-     * Only autoload direct targets and types that could inherit plugins. Composer can also
-     * resolve files that declare no class, such as Magento's Phrase/__.php.
-     *
-     * @param string $class
-     * @param array<string, array<string, mixed>> $areas
-     * @return bool
-     */
-    private function hasDirectPlugins(string $class, array $areas): bool
-    {
-        foreach ($areas as $config) {
-            if (isset($config[$class]['plugins']) || isset($config["\\$class"]['plugins'])) {
-                return true;
-            }
-        }
-        return false;
     }
 
     /**
@@ -360,80 +367,6 @@ class ClassPluginPhp extends AbstractCheck
     }
 
     /**
-     * Merge declarations by plugin name in each area so a child can override or disable an inherited plugin.
-     * Report the same plugin class only once when it applies in multiple areas.
-     *
-     * @param string[] $types Ancestors followed by the target class or interface
-     * @param array<string, array<string, mixed>> $areas
-     * @param string|null $actionArea
-     * @return array<string, array<string, string[]>> Active areas by plugin class and registration type.
-     */
-    private function getPluginClasses(array $types, array $areas, ?string $actionArea): array
-    {
-        $plugins = [];
-        $global = $areas['global'] ?? [];
-        if ($actionArea !== null) {
-            // Merge global declarations into the action's area only. A separate global pass undoes named disables.
-            $areas = [$actionArea => $areas[$actionArea] ?? []];
-        }
-        $globalPlugins = [];
-        foreach ($types as $type) {
-            $globalPlugins[$type] = $this->getDeclarations($type, $global);
-        }
-        foreach ($areas as $area => $config) {
-            $declarations = [];
-            $areaPlugins = [];
-            foreach ($types as $type) {
-                $areaPlugins[$type] = $area === 'global' ? [] : $this->getDeclarations($type, $config);
-                $declarations = array_replace_recursive($declarations, $globalPlugins[$type], $areaPlugins[$type]);
-            }
-            foreach ($declarations as $name => $declaration) {
-                if (!empty($declaration['disabled']) || !isset($declaration['instance'])) {
-                    continue;
-                }
-                // In the test module's di.xml, somethingVirtualPlugin maps to
-                // Ampersand\Test\Plugin\AdobeImsUserProfileVirtual. Filtering the alias
-                // first would discard this plugin when using --vendor-namespaces Ampersand.
-                $plugin = $this->resolveVirtualType($declaration['instance'], $config, $global);
-                if (!$this->vendorNamespaces && str_starts_with($plugin, 'Magento')) {
-                    continue;
-                }
-                if ($this->matchesNamespace($plugin)) {
-                    // The last type to supply the instance wins, even if a child only changes the sort order.
-                    foreach (array_reverse($types) as $type) {
-                        if (
-                            isset($globalPlugins[$type][$name]['instance'])
-                            || isset($areaPlugins[$type][$name]['instance'])
-                        ) {
-                            $plugins[$plugin][$type][] = $area;
-                            break;
-                        }
-                    }
-                }
-            }
-        }
-        return $plugins;
-    }
-
-    /**
-     * Magento's PluginListGenerator::merge() strips leading backslashes in declaration order.
-     * Only inspect the order of the full config when both spellings occur in the same scope.
-     *
-     * @param string $type
-     * @param array<string, mixed> $config
-     * @return array<string, mixed>
-     */
-    private function getDeclarations(string $type, array $config): array
-    {
-        $prefixed = "\\$type";
-        if (!isset($config[$type]['plugins'], $config[$prefixed]['plugins'])) {
-            return $config[$type]['plugins'] ?? $config[$prefixed]['plugins'] ?? [];
-        }
-        $entries = array_intersect_key($config, [$type => true, $prefixed => true]);
-        return array_replace_recursive(...array_column($entries, 'plugins'));
-    }
-
-    /**
      * Follow the parent and interface order used by Magento\Framework\Code\Reader\ClassReader::getParents().
      *
      * @param \ReflectionClass<object> $target
@@ -449,55 +382,6 @@ class ClassPluginPhp extends AbstractCheck
             $interfaces = array_diff($interfaces, $parent->getInterfaceNames());
         }
         return array_merge($types, $interfaces);
-    }
-
-    /**
-     * Look up a preference or virtual type using Magento's last declaration for either spelling of the name.
-     *
-     * @param string $name
-     * @param array<string, mixed> $config
-     * @param bool $virtual Virtual types store the target under "type" instead of mapping directly to it.
-     * @return string|null
-     */
-    private function getDiType(string $name, array $config, bool $virtual = false): ?string
-    {
-        $prefixed = "\\$name";
-        if (isset($config[$name], $config[$prefixed])) {
-            $entries = array_intersect_key($config, [$name => true, $prefixed => true]);
-            if ($virtual) {
-                $entries = array_column($entries, 'type');
-            }
-            return end($entries) ?: null;
-        }
-        $entry = $config[$name] ?? $config[$prefixed] ?? null;
-        return $virtual ? ($entry['type'] ?? null) : $entry;
-    }
-
-    /**
-     * Follow virtual types to the concrete class, stopping if an alias repeats.
-     *
-     * @param string $plugin
-     * @param array<string, mixed> $config
-     * @param array<string, mixed> $global
-     * @return string
-     */
-    private function resolveVirtualType(string $plugin, array $config, array $global): string
-    {
-        $plugin = ltrim($plugin, '\\');
-        $seen = [];
-        // Compiled DI stores virtual types in instanceTypes, while uncompiled DI uses type.
-        while (!isset($seen[$plugin])) {
-            $seen[$plugin] = true;
-            $type = $config['instanceTypes'][$plugin] ?? $this->getDiType($plugin, $config, true)
-                ?? $global['instanceTypes'][$plugin] ?? $this->getDiType($plugin, $global, true)
-                // Includes aliases loaded separately from app/etc/di.xml.
-                ?? $this->m2->getConfig()->getVirtualTypes()[$plugin] ?? null;
-            if (!is_string($type) || $type === '') {
-                break;
-            }
-            $plugin = ltrim($type, '\\');
-        }
-        return $plugin;
     }
 
     /**
