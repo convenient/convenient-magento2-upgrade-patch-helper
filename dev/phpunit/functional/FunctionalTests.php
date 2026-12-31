@@ -233,6 +233,58 @@ class FunctionalTests extends \PHPUnit\Framework\TestCase
     }
 
     /**
+     * @group v24nodb-module-upgrades
+     */
+    public function testMagentoTwoFourNoDbModuleUpgrades()
+    {
+        $instancePath = BASE_DIR . '/dev/instances/magentom24nodb-module-upgrades';
+        $this->assertFileExists($instancePath . '/app/etc/di.xml', "Magento 2.4 directory is wrong");
+        $this->assertFileDoesNotExist($instancePath . '/app/etc/env.php', "Magento 2.4 is installed when it shouldnt be");
+
+        exec($this->generateAnalyseCommand('/dev/instances/../instances/magentom24nodb-module-upgrades', '--pad-table-columns 130 --sort-by-type --vendor-namespaces Acme'), $output, $return);
+        $this->assertEquals(0, $return, "The return code of the command was not zero");
+
+        $lastLine = array_pop($output);
+        $this->assertStringStartsWith('You should review the above', $lastLine);
+
+        $output = implode(PHP_EOL, array_filter($output, function ($line) {
+            return !preg_match('/^(INFO|IGNORE) count:/', $line);
+        }));
+
+        $this->assertReportOutput(
+            '/dev/phpunit/functional/expected_output/magentom24-nodb-module-upgrades.out.txt',
+            $output
+        );
+    }
+
+    /**
+     * @group v24nodb-module-upgrades
+     */
+    public function testMagentoTwoFourNoDbModuleUpgradesShowInfo()
+    {
+        $instancePath = BASE_DIR . '/dev/instances/magentom24nodb-module-upgrades';
+        $this->assertFileExists($instancePath . '/app/etc/di.xml', "Magento 2.4 directory is wrong");
+        $this->assertFileDoesNotExist($instancePath . '/app/etc/env.php', "Magento 2.4 is installed when it shouldnt be");
+
+        $command = $this->generateAnalyseCommand(
+            '/dev/instances/../instances/magentom24nodb-module-upgrades',
+            '--pad-table-columns 130 --sort-by-type --show-info --show-ignore --vendor-namespaces ' . escapeshellarg('Acme,Mollie\Payment\Setup\Patch')
+        );
+        exec($command, $output, $return);
+        $this->assertEquals(0, $return, "The return code of the command was not zero");
+
+        $lastLine = array_pop($output);
+        $this->assertStringStartsWith('You should review the above', $lastLine);
+
+        $output = implode(PHP_EOL, $output);
+
+        $this->assertReportOutput(
+            '/dev/phpunit/functional/expected_output/magentom24-nodb-module-upgrades-show-info.out.txt',
+            $output
+        );
+    }
+
+    /**
      * @group v24nodbnohyva
      */
     public function testMagentoTwoFourNoDbWithoutHyva()
@@ -378,7 +430,7 @@ class FunctionalTests extends \PHPUnit\Framework\TestCase
         $patch = $this->fileGetContents("$project/vendor_files_to_check.patch");
         $this->assertStringContainsString("$module/etc/schema.graphqls", $patch);
         $this->assertStringContainsString("$module/etc/indexer.xml", $patch);
-        $this->assertStringContainsString("$module/Model/InheritedPluginTarget.php", $patch);
+        $this->assertStringNotContainsString("$module/Model/InheritedPluginTarget.php", $patch);
         $this->assertStringNotContainsString("$module/etc/queue_consumer.xml", $patch);
         $this->assertStringNotContainsString("$module/Model/SomeClass.php", $patch);
         $this->assertStringNotContainsString("$module/Setup/", $patch);

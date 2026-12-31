@@ -139,6 +139,19 @@ rm vendor/ampersand/upgrade-patch-helper-test-module/src/module/Model/ToPreferen
 echo '//not-meaningful'  >> vendor/ampersand/upgrade-patch-helper-test-module/src/module/Model/ToPreferenceAndIgnore.php
 echo '//not-meaningful'  >> vendor/ampersand/upgrade-patch-helper-test-module/src/module/Model/ToPluginAndIgnore.php
 cp vendor/ampersand/upgrade-patch-helper-test-module/src/module/Model/InheritedPluginTarget.php.after vendor/ampersand/upgrade-patch-helper-test-module/src/module/Model/InheritedPluginTarget.php
+cp vendor/ampersand/upgrade-patch-helper-test-module/src/module/Model/PluginChild.php.after vendor/ampersand/upgrade-patch-helper-test-module/src/module/Model/PluginChild.php
+if [[ "$ID" == "m24nodb" ]]; then
+  module=vendor/ampersand/upgrade-patch-helper-test-module/src/module
+  # PluginChild becomes final and also drops its original parent in this suite.
+  sed -i 's/ extends PluginParent//' "$module/Model/PluginChild.php"
+  cp "$module/Api/ExampleThreeInterface.php.after" "$module/Api/ExampleThreeInterface.php"
+  cp "$module/Model/ExampleTwo.php.after" "$module/Model/ExampleTwo.php"
+  cp "$module/Model/ExampleThree.php.after" "$module/Model/ExampleThree.php"
+  cp "$module/etc/frontend/di.after.xml" "$module/etc/frontend/di.xml"
+  cp "$module/etc/adminhtml/di.after.xml" "$module/etc/adminhtml/di.xml"
+  sed -i '/<\/config>/i\    <virtualType name="primaryGreeting" type="Ampersand\\TestVendor\\Model\\ExampleTwo" />' app/etc/di.xml
+  sed -i '/<\/config>/i\    <virtualType name="primaryPaymentIframe" type="Ampersand\\TestVendor\\Plugin\\PaymentIframe" />' app/etc/di.xml
+fi
 echo '$b=1;'  >> vendor/ampersand/upgrade-patch-helper-test-module/src/module/Model/SomeClass.php
 echo '$b=1;'  >> vendor/ampersand/upgrade-patch-helper-test-module/src/module/Api/ExampleInterface.php
 echo '$b=1;'  >> vendor/ampersand/upgrade-patch-helper-test-module/src/module/Api/ExampleTwoInterface.php

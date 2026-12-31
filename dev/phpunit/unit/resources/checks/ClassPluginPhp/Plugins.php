@@ -61,6 +61,10 @@ if (!class_exists('Some_Plugin_Class_On_Created_Target', false)) {
             // do stuff
         }
 
+        public function beforeSomeOtherFunction($subject)
+        {
+        }
+
         /** This hook targets a final method and must be ignored. */
         public function beforeFinalMethod($subject)
         {

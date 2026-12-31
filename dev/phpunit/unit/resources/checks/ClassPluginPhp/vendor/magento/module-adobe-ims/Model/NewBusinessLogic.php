@@ -8,11 +8,13 @@ interface BusinessLogicInterface
     public function getUpdatedAt(): string;
 }
 
-/** Declares the same method with a different plugin configuration. */
+/** The second registration also covers someOtherFunction(). */
 interface UpdatedBusinessLogicInterface
 {
     /** @return string */
     public function getUpdatedAt(): string;
+
+    public function someOtherFunction();
 }
 
 class NewBusinessLogic implements BusinessLogicInterface, UpdatedBusinessLogicInterface
@@ -45,6 +47,14 @@ class NewBusinessLogic implements BusinessLogicInterface, UpdatedBusinessLogicIn
     /** @return void */
     protected function protectedMethod()
     {
+    }
+}
+
+class RegionalBusinessLogic extends NewBusinessLogic
+{
+    public function getUpdatedAt(): string
+    {
+        return 'today';
     }
 }
 

@@ -1,0 +1,16 @@
+diff -ur -N vendor_orig/magento/module-adobe-ims/Model/ProfileDates.php vendor/magento/module-adobe-ims/Model/ProfileDates.php
+--- vendor_orig/magento/module-adobe-ims/Model/ProfileDates.php
++++ vendor/magento/module-adobe-ims/Model/ProfileDates.php
+@@ -4,5 +4,5 @@
+ class ProfileDates implements BusinessLogicInterface
+ {
+-    public function __construct()
++    public function __construct(string $timezone)
+     {
+     }
+@@ -10,4 +10,5 @@
+     public function getUpdatedAt(): string
+     {
++
+         return 'today';
+     }

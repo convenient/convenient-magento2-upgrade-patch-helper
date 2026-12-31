@@ -9,6 +9,11 @@ use Ampersand\PatchHelper\Exception\PluginDetectionException;
  */
 class InterceptablePhpFunctions
 {
+    public const SIGNATURE = 'signature';
+    public const RETURN_TYPE = 'return_type';
+    public const RETURN_TYPE_AND_BODY = 'return_type_and_body';
+    public const BODY_ONLY = 'body_only';
+
     /** @var string */
     private $filePath;
 
@@ -39,7 +44,9 @@ class InterceptablePhpFunctions
     }
 
     /**
-     * @return string[]
+     * Find affected public methods on both sides of the patch, then check whether each method changed.
+     *
+     * @return array<string, string|false> Change by method name, or false for a cosmetic edit.
      * @throws PluginDetectionException
      */
     public function getFunctions()
@@ -60,8 +67,45 @@ class InterceptablePhpFunctions
                 $visibility = trim($affectedFunction[0]);
                 $name = ltrim(trim($affectedFunction[1]), '&');
                 if ($visibility === 'public' && self::isInterceptableName($name)) {
-                    $functions[strtolower($name)] = $name;
+                    $functions[strtolower($name)] = self::SIGNATURE;
                 }
+            }
+        }
+        return $this->filterUnchangedMethods($functions);
+    }
+
+    /**
+     * The line scan can pick up the previous method for edits outside its closing brace.
+     * Drop identical methods and mark formatting-only edits for IGNORE, even in a file with other changes.
+     *
+     * @param string[] $functions
+     * @return array<string, string|false>
+     */
+    private function filterUnchangedMethods(array $functions): array
+    {
+        if (!$functions) {
+            return [];
+        }
+
+        $class = pathinfo($this->filePath, PATHINFO_FILENAME);
+        $original = $new = [];
+        self::getDeclaredTarget(implode("\n", $this->originalFileContents), $class, true, $original);
+        self::getDeclaredTarget(implode("\n", $this->newFileContents), $class, true, $new);
+        foreach (array_keys($functions) as $key) {
+            // Keep additions, removals and methods that lost interceptability.
+            if (!isset($original[$key], $new[$key])) {
+                continue;
+            }
+            if ($original[$key]['source'] === $new[$key]['source']) {
+                unset($functions[$key]);
+            } elseif ($original[$key]['code'] === $new[$key]['code']) {
+                $functions[$key] = false;
+            } elseif ($original[$key]['signature'] === $new[$key]['signature']) {
+                $functions[$key] = self::BODY_ONLY;
+            } elseif ($original[$key]['params'] === $new[$key]['params']) {
+                $oldBody = array_slice($original[$key]['code'], count($original[$key]['signature']));
+                $newBody = array_slice($new[$key]['code'], count($new[$key]['signature']));
+                $functions[$key] = $oldBody === $newBody ? self::RETURN_TYPE : self::RETURN_TYPE_AND_BODY;
             }
         }
         return $functions;
@@ -98,12 +142,27 @@ class InterceptablePhpFunctions
     }
 
     /**
-     * Only deleted targets need a method scan. For installed classes we can use reflection or the diff.
+     * Identify the target's declared ancestors and which of its methods Magento can intercept.
      *
+     * Read the PHP source without loading the target so removed classes can still be inspected.
+     * The plugin check looks for inherited plugins on ancestor types. It looks for inherited
+     * methods in parent types and traits.
+     *
+     * For modified files, pass an array in $bodies to collect each interceptable method's
+     * source and significant tokens for comparison.
+     *
+     * @param string $source PHP source to inspect
+     * @param string $class Name of the class, interface or trait to inspect
+     * @param bool $readMethods Set to false when only the declared ancestors are needed
+     * @param array<string, array{source: string, code: string[], params: string[], signature: string[]}>|null $bodies
      * @return array{ancestors: string[], parents: string[], methods: array<string, bool>}
      */
-    public static function getDeclaredTarget(string $source, string $class, bool $readMethods = true): array
-    {
+    public static function getDeclaredTarget(
+        string $source,
+        string $class,
+        bool $readMethods = true,
+        ?array &$bodies = null
+    ): array {
         $methods = [];
         $name = basename(str_replace('\\', '/', $class));
         $namespace = substr($class, 0, -strlen($name));
@@ -121,7 +180,7 @@ class InterceptablePhpFunctions
             if ($matched) {
                 if ($token === '{') {
                     if ($readMethods && !$final) {
-                        $methods = self::getDeclaredMethods($tokens, $index + 1, $traits);
+                        $methods = self::getDeclaredMethods($tokens, $index + 1, $traits, $bodies);
                     }
                     break;
                 }
@@ -175,20 +234,27 @@ class InterceptablePhpFunctions
     }
 
     /**
-     * Read only the original class body. Never load deleted PHP or count functions inside methods.
+     * Read only the matching class body. Never load deleted PHP or count functions inside methods.
      *
      * @param array<int, array<int, int|string>|string> $tokens
      * @param int $start
      * @param string[] $traits
+     * @param array<string, array{source: string, code: string[], params: string[], signature: string[]}>|null $bodies
      * @return array<string, bool>
      */
-    private static function getDeclaredMethods(array $tokens, int $start, array &$traits): array
+    private static function getDeclaredMethods(array $tokens, int $start, array &$traits, ?array &$bodies): array
     {
         $methods = [];
         $depth = 1;
+        $method = $first = null;
         $excluded = $function = false;
         for ($i = $start; $depth && isset($tokens[$i]); $i++) {
             $token = $tokens[$i];
+            // Depth 1 is the class body, so closures inside methods cannot start a new declaration here.
+            // Keep the first token so the comparison includes "abstract" or "public" before "function".
+            if ($depth === 1 && $first === null && in_array($token[0], [T_PUBLIC, T_ABSTRACT, T_FUNCTION], true)) {
+                $first = $i;
+            }
             if ($token === '{' || $token[0] === T_CURLY_OPEN || $token[0] === T_DOLLAR_OPEN_CURLY_BRACES) {
                 $depth++;
             } elseif ($token === '}') {
@@ -210,14 +276,65 @@ class InterceptablePhpFunctions
                 $function = true;
             } elseif ($function && $token[0] === T_STRING) {
                 // An excluded override must mask the parent's public method too.
-                $methods[strtolower($token[1])] = !$excluded && self::isInterceptableName($token[1]);
+                $method = strtolower($token[1]);
+                $methods[$method] = !$excluded && self::isInterceptableName($token[1]);
                 $function = false;
             }
-            if ($token === '}' || $token === ';') {
+            if ($depth === 1 && ($token === '}' || $token === ';')) {
+                // Save interceptable methods when comparing files. Always clear the name and start
+                // position so the next declaration cannot inherit them, even if we skipped this one.
+                if ($bodies !== null && $method !== null && $methods[$method] && $first !== null) {
+                    $bodies[$method] = self::getMethodContents($tokens, $first, $i);
+                }
+                $method = $first = null;
                 $excluded = $function = false;
             }
         }
         return $methods;
+    }
+
+    /**
+     * Extract the exact source and significant PHP tokens for a method's signature and body.
+     *
+     * Comparing the source tells us whether the method changed at all. Comparing the tokens
+     * lets us ignore comments and formatting while preserving whitespace inside string literals.
+     *
+     * @param array<int, array<int, int|string>|string> $tokens
+     * @param int $first Index of the first token in the method declaration
+     * @param int $last Index of the closing brace or terminating semicolon
+     * @return array{source: string, code: string[], params: string[], signature: string[]}
+     */
+    private static function getMethodContents(array $tokens, int $first, int $last): array
+    {
+        $source = '';
+        $code = [];
+        $depth = 0;
+        for ($i = $first; $i <= $last; $i++) {
+            $token = $tokens[$i];
+            $text = is_array($token) ? $token[1] : $token;
+            $source .= $text;
+            // Ignore colons inside default parameter values when looking for the return type.
+            if (!isset($signature)) {
+                if ($token === '(') {
+                    $depth++;
+                } elseif ($token === ')') {
+                    $depth--;
+                } elseif ($token === ':' && $depth === 0) {
+                    $params = $code;
+                } elseif ($token === '{' || $token === ';') {
+                    $signature = $code;
+                }
+            }
+            if (!in_array($token[0], [T_WHITESPACE, T_COMMENT, T_DOC_COMMENT], true)) {
+                $code[] = $text;
+            }
+        }
+        return [
+            'source' => $source,
+            'code' => $code,
+            'params' => $params ?? $signature ?? $code,
+            'signature' => $signature ?? $code,
+        ];
     }
 
     /**
@@ -255,7 +372,8 @@ class InterceptablePhpFunctions
 
         for ($i = $lineNumber; $i >= 0; $i--) {
             $potentialFunctionDeclaration = trim($fileContents[$i]);
-            if (str_contains($potentialFunctionDeclaration, 'function')) {
+            // Skip anonymous functions so edits inside or after a closure reach the enclosing method.
+            if (preg_match('/\bfunction\b\s*&?\s*[a-zA-Z_\x80-\xff]/', $potentialFunctionDeclaration)) {
                 foreach ($phpLinesToSkip as $lineToSkip) {
                     if (str_starts_with($potentialFunctionDeclaration, $lineToSkip)) {
                         continue 2;
